@@ -245,3 +245,47 @@ class RoutingDecision:
     reasons: tuple[str, ...] = ()
     metadata_validation: str = 'not_run'
     runtime_validation: str = 'not_run'
+
+
+def _json_value(value):
+    """Serialize report metadata; raw core/notes/fragments are never passed here."""
+    if hasattr(value, '__dataclass_fields__'):
+        return {f.name: _json_value(getattr(value, f.name)) for f in fields(value)}
+    if isinstance(value, Mapping):
+        return {str(k): _json_value(v) for k, v in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_json_value(v) for v in value]
+    if isinstance(value, bytes):
+        return value.hex()
+    return value
+
+
+@dataclass(frozen=True)
+class PreparedInput:
+    memory: 'ProcessMemory'
+    images: ImageReport
+    buildinfo: BuildInfoReport
+    routing: RoutingDecision
+
+    def to_dict(self) -> dict:
+        memory = self.memory
+        capture = _json_value(memory.capture)
+        capture.update(core=str(memory._core.path), manifest=str(memory._manifest_path),
+            identity_validation='manifest filename/starttime + ELF PID/TIDs; no independent ELF starttime',
+            hash_scope='current input bytes; not a collection-time integrity proof',
+            mappings=_json_value(memory.mappings), captured_ranges=_json_value(memory.captured_ranges),
+            threads=[dict(tid=t.tid, registers=dict(t.registers), fp_bytes=len(t.fp_registers or b''),
+                          xstate_bytes=len(t.xstate or b'')) for t in memory.threads],
+            file_mappings=[dict(start=m.start, end=m.end, file_offset=m.file_offset,
+                                path=m.path, raw_path_hex=m.path_bytes.hex()) for m in memory.file_mappings],
+            auxv=dict(memory.auxv), notes=[dict(owner_hex=n.owner.hex(), kind=n.kind, size=len(n.data))
+                                         for n in memory.notes])
+        images = _json_value(self.images)
+        for image in images['images']:
+            image['raw_path_hex'] = image.pop('raw_path')
+        issues = [*memory.warnings, *self.images.issues, *self.buildinfo.issues]
+        if memory.capture.input_changed:
+            issues.append('input_changed')
+        return dict(schema_version=1, analysis_executed=False, capture=capture, images=images,
+                    buildinfo=_json_value(self.buildinfo), routing=_json_value(self.routing),
+                    usage=_json_value(self.buildinfo.usage), issues=issues)
