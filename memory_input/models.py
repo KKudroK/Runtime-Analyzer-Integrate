@@ -189,3 +189,46 @@ class ImageReport:
     search_coverage: tuple[MemoryGap, ...] = ()
     issues: tuple[str, ...] = ()
     inventory_complete: bool = True
+
+
+@dataclass(frozen=True)
+class EvidenceRange:
+    address: int
+    size: int
+    file_offset: int
+    role: str
+
+
+@dataclass(frozen=True)
+class BuildInfoCandidate:
+    address: int
+    image_id: str | None = None
+    raw_version: str | None = None
+    release: str | None = None
+    experiment_suffix: str | None = None
+    experiment_consistency: str = 'not_comparable'
+    version_status: str = 'unavailable'
+    settings_status: str = 'unavailable'
+    settings: tuple[tuple[str, str], ...] = ()
+    evidence: tuple[EvidenceRange, ...] = ()
+    issues: tuple[str, ...] = ()
+    version_end: int | None = None
+    settings_text: str | None = None
+
+
+@dataclass(frozen=True)
+class ScanUsage:
+    scan_bytes: int = 0
+    decode_bytes: int = 0
+    candidates: int = 0
+
+
+@dataclass(frozen=True)
+class BuildInfoReport:
+    candidates: tuple[BuildInfoCandidate, ...] = ()
+    scan_complete: bool = False
+    main_scan_complete: bool = False
+    main_search_coverage_complete: bool = False
+    usage: ScanUsage = field(default_factory=ScanUsage)
+    unscanned_ranges: tuple[ScanRange, ...] = ()
+    issues: tuple[str, ...] = ()
