@@ -40,6 +40,7 @@ class MetadataBudget:
     candidates: int = field(default=0, init=False)
     functions: int = field(default=0, init=False)
     issues: list[str] = field(default_factory=list, init=False)
+    scan_results: list['ScanResult'] = field(default_factory=list, init=False)
 
     @property
     def exhausted(self) -> bool:
