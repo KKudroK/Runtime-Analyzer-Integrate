@@ -3,6 +3,19 @@ from dataclasses import dataclass,field
 from code_reconstruction.instruction_ir.models import Expr
 from code_reconstruction.instruction_ir.registers import CANONICAL
 
+def return_slot_proven(solver, trial, slot, key, pc, evidence):
+    value=solver.mem.load(trial,slot,64,(key,'return_slot_check'),pc=pc,evidence=evidence)
+    expected=solver.call_rows[pc].get('return_pc')
+    if expected is not None and value.constant==expected:return True
+    solver.boundary(pc,'call_summary','unproven_normal_return_address',evidence)
+    return False
+
+
+def commit_state(state, trial):
+    state.registers,state.cells,state.memory=trial.registers,trial.cells,trial.memory
+    state.may_writes,state.memory_unknown=trial.may_writes,trial.memory_unknown
+
+
 @dataclass
 class CallEffects:
     session_token: object
@@ -57,17 +70,19 @@ class CallEffects:
         registers={n:evaluate(e) for n,e in summary.registers.items()}
         writes=[(evaluate(a),evaluate(v),w) for a,v,w in summary.writes]
         # All expressions refer to callee entry before any summarized write.
+        trial=entry.copy()
         if summary.memory_unknown:
-            state.cells.clear();state.memory_unknown=True
-            state.memory=solver.values.define((key,'summary_memory'),0,'unknown_memory',
+            trial.cells.clear();trial.memory_unknown=True
+            trial.memory=solver.values.define((key,'summary_memory'),0,'unknown_memory',
                 [entry.memory]+list(entry.registers.values()),pc=pc,evidence=evidence)
             solver.boundary(pc,'call_summary','callee_unknown_memory_effects',evidence)
-        solver.mem.store(state,entry.registers['rsp'],ret,64,(key,'return_pc_write'),pc=pc,evidence=evidence)
-        for i,(address,value,width) in enumerate(writes):solver.mem.store(state,address,value,width,(key,'summary_write',i),pc=pc,evidence=evidence)
+        for i,(address,value,width) in enumerate(writes):solver.mem.store(trial,address,value,width,(key,'summary_write',i),pc=pc,evidence=evidence)
+        if not return_slot_proven(solver,trial,entry.registers['rsp'],key,pc,evidence):return False
         for name,width in CANONICAL.items():
-            state.registers[name]=registers.get(name) or solver.values.define((key,'summary_missing',name),width,'unknown_summary',
+            trial.registers[name]=registers.get(name) or solver.values.define((key,'summary_missing',name),width,'unknown_summary',
                 [entry.memory]+list(entry.registers.values()),pc=pc,evidence=evidence)
-        state.registers['rsp']=before.registers['rsp']
+        trial.registers['rsp']=before.registers['rsp']
+        commit_state(state,trial)
         call.update(summary_identity=list(summary.identity),summary_revision=summary.revision,summary_status=summary.status,summary_digest=summary.digest())
         if summary.status!='modeled':solver.boundary(pc,'call_summary','partial_callee_summary',evidence)
         return True

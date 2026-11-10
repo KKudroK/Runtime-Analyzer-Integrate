@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import hashlib
 from .analysis import AdvancedLimit
 from .data_flow.memory import location
+from .call_context.effects import return_slot_proven, commit_state
 
 PROFILES = {'go1.26.10': {'runtime.memmove': {'kind': 'memmove',
                                    'length': 1763,
@@ -132,6 +133,7 @@ def push_return(solver,state,before,key,pc,evidence):
     address=shifted(solver,before.registers['rsp'],-8,(key,'return_slot'),pc,evidence)
     value=solver.values.define((key,'return_pc'),64,'const',constant=solver.call_rows[pc]['return_pc'],pc=pc,evidence=evidence)
     solver.mem.store(state,address,value,64,(key,'return_pc_write'),pc=pc,evidence=evidence)
+    return address
 
 @dataclass
 class MemoryModel:
@@ -147,16 +149,22 @@ class MemoryModel:
         except AdvancedLimit:
             solver.havoc(state,before,key,pc,evidence,'go_internal');solver.boundary(pc,'runtime_model','model_bytes_limit',evidence);return True
         # Read all source bytes before writing any destination byte (memmove overlap).
-        entry=before.copy();push_return(solver,entry,before,(key,'entry'),pc,evidence)
+        entry=before.copy();slot=push_return(solver,entry,before,(key,'entry'),pc,evidence)
         values=[]
         for i in range(count):
             if self.kind=='memmove':
                 address=shifted(solver,src,i,(key,'source',i),pc,evidence)
                 values.append(solver.mem.load(entry,address,8,(key,'read',i),pc=pc,evidence=evidence))
             else:values.append(solver.values.define((key,'zero'),8,'const',constant=0,pc=pc,evidence=evidence))
-        clobber(solver,state,before,key,pc,evidence);push_return(solver,state,before,key,pc,evidence)
+        trial=entry.copy()
         for i,value in enumerate(values):
             address=shifted(solver,dest,i,(key,'destination',i),pc,evidence)
-            solver.mem.store(state,address,value,8,(key,'model_write',i),pc=pc,evidence=evidence)
+            solver.mem.store(trial,address,value,8,(key,'model_write',i),pc=pc,evidence=evidence)
+        if not return_slot_proven(solver,trial,slot,key,pc,evidence):
+            solver.call_rows[pc].update(conditional_runtime_model=self.kind,model_evidence=self.proof,
+                modeled_bytes=None,model_status='unproven_normal_return_address')
+            return False
+        clobber(solver,trial,before,key,pc,evidence)
+        commit_state(state,trial)
         solver.call_rows[pc].update(runtime_model=self.kind,model_evidence=self.proof,modeled_bytes=count,roles='versioned_runtime_model')
         return True
