@@ -180,6 +180,10 @@ class FunctionCode:
     call_analysis: object = field(default=None, repr=False)
     runtime_observations: list = field(default_factory=list)
     indirect_targets: list = field(default_factory=list)
+    pseudocode: object = field(default=None, repr=False)
+    source_map: dict = field(default_factory=dict)
+    expression_status: object = field(default=None, repr=False)
+    _presentation_inputs: tuple = field(default=(), repr=False)
     _unresolved_edges: int = field(default=0, init=False, repr=False)
 
     @property

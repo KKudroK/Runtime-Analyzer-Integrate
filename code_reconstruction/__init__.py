@@ -15,3 +15,5 @@ __all__ += ['analyze_calls']
 
 from .observations import link_observations
 __all__ += ['link_observations']
+
+from .pseudocode import render_function
