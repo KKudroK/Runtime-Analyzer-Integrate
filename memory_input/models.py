@@ -232,3 +232,16 @@ class BuildInfoReport:
     usage: ScanUsage = field(default_factory=ScanUsage)
     unscanned_ranges: tuple[ScanRange, ...] = ()
     issues: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class RoutingDecision:
+    status: str
+    backend_key: str | None = None
+    layout_key: str | None = None
+    image_id: str | None = None
+    version: str | None = None
+    candidate_addresses: tuple[int, ...] = ()
+    reasons: tuple[str, ...] = ()
+    metadata_validation: str = 'not_run'
+    runtime_validation: str = 'not_run'
