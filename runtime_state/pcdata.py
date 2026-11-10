@@ -225,16 +225,34 @@ class PCFunction:
         result['evidence']=tuple(evidence); self._payloads[key]=result
         return result
 
-    def stack_objects(self):
-        key=('stack_objects',)
+    def stack_objects(self, *, max_records=None):
+        """Optional caller-admitted row work; truncated views never cache as full.
+
+        Native count and whole-table geometry are retained. Later larger requests
+        may decode more rows; an existing full same-session cache needs no reads.
+        """
+        if max_records is not None and (type(max_records) is not int or not 0<=max_records<1<<64):
+            return dict(status='invalid',completion=False,records=(),issues=('invalid stack object record bound',),evidence=())
+        limit=self.reader.budget.limits.max_collection_elements
+        if max_records is not None: limit=min(limit,max_records)
+        full_key=('stack_objects',)
+        key=full_key if limit==self.reader.budget.limits.max_collection_elements else ('stack_objects',limit)
         if key in self._payloads: return self._payloads[key]
+        full=self._payloads.get(full_key)
+        if full is not None:
+            result=full
+            if len(full['records'])>limit:
+                result=dict(full,records=full['records'][:limit],status='partial',completion=False,
+                            issues=full['issues']+('stack object record work limit',))
+            self._payloads[key]=result
+            return result
         entries=[]; evidence=[]; result=dict(status='partial',completion=False,records=entries,issues=())
         try:
             at,bounds,evidence=self._payload(2)
             n=self._integer(at,8,bounds,evidence=evidence); result['count']=n
             _require(n<=self.reader.budget.limits.max_collection_elements,'stack object count limit','partial')
             _require(contains(bounds,at,8+n*16),'stack object extent outside gofunc envelope')
-            for i in range(n):
+            for i in range(min(n,limit)):
                 entry={}
                 for name,(off,width) in self.profile.layouts['stackObjectRecord'].items():
                     item=self.reader.field(at+8+i*16+off,width,signed=name!='gcdataoff'); evidence.append(item); entry[name]=item
@@ -245,9 +263,11 @@ class PCFunction:
                 base=self.module.fields.get('rodata',FieldObservation()).value
                 gcdata=base+entry['gcdataoff'].value if base is not None else None
                 entry['gcdata_address']=gcdata if gcdata is not None and gcdata<1<<64 else None
+            _require(n<=limit,'stack object record work limit','partial')
             result.update(status='valid',completion=True)
         except _Failure as exc: result.update(status=exc.status,issues=(str(exc),))
         result['records']=tuple(entries); result['evidence']=tuple(evidence); self._payloads[key]=result
+        if result['completion']: self._payloads[full_key]=result
         return result
 
     def arg_info(self):

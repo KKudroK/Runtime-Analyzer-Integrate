@@ -222,7 +222,11 @@ def _stack_map(reader, fn, fd_index, index):
 
 
 def _stack_objects(reader, fn, bounds, sp, varp, argp, args, origin):
-    result = fn.stack_objects(); candidates = []; issues = []
+    remaining = reader.budget.remaining('candidates')
+    if not remaining:
+        reader.budget.consume('candidates', 1)
+        return [], ['stack object candidate budget']
+    result = fn.stack_objects(max_records=remaining); candidates = []; issues = []
     if result['status'] == 'absent':
         return candidates, issues
     if not result['completion']:
