@@ -155,6 +155,19 @@ def _authorize(ctx, module, function):
     entry, following = values['ftab.entryOff'], values['ftab.nextEntryOff']
     if entry > following:
         return 'ftab entry order mismatch'
+    # Match recover_functions: a missing word cannot erase the last known
+    # predecessor. Name-only validation failures do not invalidate code bounds.
+    for prior_index in range(index-1, -1, -1):
+        matches = ctx.functions.get((module.address, prior_index), ())
+        if len(matches) != 1:
+            continue
+        prior = matches[0][1].fields.get('ftab.entryOff')
+        if (prior is None or type(prior.value) is not int
+                or prior.address != base+prior_index*8):
+            continue
+        if prior.value > entry:
+            return 'ftab entry order mismatch with known predecessor'
+        break
     try:
         ranges = _code_ranges(module, entry, following)
         if (function.entry_address != text_address(module, entry, terminal=True)
