@@ -178,6 +178,8 @@ class FunctionCode:
     signature: object = field(default=None, repr=False)
     summary: object = field(default=None, repr=False)
     call_analysis: object = field(default=None, repr=False)
+    runtime_observations: list = field(default_factory=list)
+    indirect_targets: list = field(default_factory=list)
     _unresolved_edges: int = field(default=0, init=False, repr=False)
 
     @property
@@ -197,6 +199,7 @@ class CodeContext:
     evidence: object = field(default=None, init=False, repr=False)
     engine_budget: object = field(default=None, init=False, repr=False)
     call_analysis: object = field(default=None, init=False, repr=False)
+    observations: object = field(default=None, init=False, repr=False)
     _function_index: object = field(default=None, init=False, repr=False)
     _instruction_indexes: dict = field(default_factory=dict, init=False, repr=False)
     _pending_calls: dict = field(default_factory=dict, init=False, repr=False)

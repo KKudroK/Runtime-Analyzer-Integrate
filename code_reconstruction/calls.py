@@ -9,6 +9,27 @@ from .call_context.summaries import summarize
 from runtime_state.profiles import select_runtime_profile
 
 
+def candidate_target(ctx, target):
+    """Classify a separate candidate; never repair a canonical call or CFG edge."""
+    if type(target) is not int or not 0 <= target < 1 << 64:
+        return dict(status='unresolved', reason='invalid_machine_target', callee=None)
+    owner, reason = (ctx._function_index.lookup(target) if ctx._function_index is not None
+                     else (None, 'unknown_function_owner'))
+    if reason is not None:
+        return dict(status='unresolved', reason=reason, callee=None)
+    if owner['entry_pc'] != target:
+        return dict(status='unresolved', reason='interior_function_target', callee=None)
+    key = owner['module_address'], owner['index']
+    code = ctx.decoded.get(key)
+    index = ctx._instruction_indexes.get(key)
+    if code is None or code.anchor_status != 'accepted' or index is None:
+        return dict(status='unresolved', reason='target_not_decoded', callee=None)
+    boundary = index.boundary(target)
+    if boundary != 'verified':
+        return dict(status='unresolved', reason='target_'+boundary, callee=None)
+    return dict(status='resolved', reason=None, callee=owner)
+
+
 @dataclass
 class CallAnalysis:
     identities: tuple

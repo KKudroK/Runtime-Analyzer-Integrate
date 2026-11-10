@@ -12,3 +12,6 @@ __all__ += ['lift_function', 'solve_function']
 
 from .calls import analyze_calls
 __all__ += ['analyze_calls']
+
+from .observations import link_observations
+__all__ += ['link_observations']
