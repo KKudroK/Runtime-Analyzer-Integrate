@@ -70,7 +70,7 @@ def render_machine(function,ir,df,calls,*,budget):
     def condition(start):
         for pc in reversed(blockmap[start]['instructions']):
             for op in operations[pc]:
-                if op['kind']=='branch':return temps[pc,op['ordinal'],'expr']
+                if op['kind']=='branch':return temps.get((pc,op['ordinal'],'expr'),'unknown_condition')
         return 'unknown_condition'
     def control_origins(start):
         return [dict(source_edge=i) for i,e in transfers[start]]
@@ -89,11 +89,15 @@ def render_machine(function,ir,df,calls,*,budget):
     else:
         for start in blockmap:
             emit(f'L_{start:x}:');emit_block(start,'  ');cond=condition(start)
+            conditional=cond!='unknown_condition' or any(e['kind'] in ('taken','not_taken') for _,e in transfers[start])
             for index,edge in transfers[start]:
                 if edge['status']=='resolved' and edge['destination_block'] in blockmap:
                     text=f'goto L_{edge["destination_block"]:x};'
-                    prefix=f'if ({cond}) ' if edge['kind']=='taken' else f'if (!{cond}) ' if edge['kind'] in ('fallthrough','not_taken') and cond!='unknown_condition' else ''
-                    emit(prefix+text,[dict(source_edge=index)],'  ')
-                else:emit('boundary_transfer('+json.dumps(edge,sort_keys=True)+');',[dict(source_edge=index)],'  ')
+                else:text='boundary_transfer('+json.dumps(edge,sort_keys=True)+');'
+                # Edge guards describe the transfer, independently of whether its
+                # destination is local, external or unresolved. Missing predicates
+                # remain explicit unknowns, never unconditional fallthrough.
+                prefix=f'if ({cond}) ' if edge['kind']=='taken' else f'if (!{cond}) ' if edge['kind'] in ('fallthrough','not_taken') and conditional else ''
+                emit(prefix+text,[dict(source_edge=index)],'  ')
             if not transfers[start] and not any(op['kind'] in ('return','barrier') for pc in blockmap[start]['instructions'] for op in operations[pc]):emit('boundary_transfer("no_verified_successor");',indent='  ')
     function.text='\n'.join(lines);function.line_map=maps
