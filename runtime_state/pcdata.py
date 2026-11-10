@@ -119,6 +119,27 @@ class PCFunction:
         pc=matches[0]
         return pc if self.logical_start<=pc<self.logical_end else None
 
+    def _association(self):
+        """Authorize this ftab/_func association independently of its name."""
+        entry=self.scalar('ftab.entryOff'); linked=self.scalar('entryOff')
+        offset=self.scalar('ftab.funcoff'); at=self.function.metadata_address
+        _require(None not in (entry,linked,offset,at),'function association unavailable','partial')
+        _require(entry==linked,'_func entry mismatch with ftab')
+        bounds=self.module.ranges.get('pclntable',(None,None))
+        _require(bounds[0] is not None,'pclntable unavailable','partial')
+        count=self.module.metadata.header.nfunc
+        _require(count is not None,'ftab count unavailable','partial')
+        _require(offset%4==0 and offset>=count*8+4 and at==bounds[0]+offset
+                 and contains(bounds,at,44),'invalid ftab/_func address association')
+        following=self.scalar('ftab.nextEntryOff')
+        _require(following is None or entry<=following,'invalid ftab entry order')
+        sections=self.module.metadata.text_sections
+        physical=[section.baseaddr+entry-section.vaddr for section in sections
+                  if section.vaddr<=entry<section.end]
+        _require(len(physical)==1,'function entry text mapping unavailable','partial')
+        _require(self.function.entry_address is None or self.function.entry_address==physical[0],
+                 'function entry address disagrees with ftab')
+
     def _integer(self,address,size,bounds,*,signed=False,evidence):
         _require(contains(bounds,address,size),'payload outside validated bounds')
         obs=self.reader.field(address,size,signed=signed); evidence.append(obs)
@@ -139,7 +160,7 @@ class PCFunction:
         if kind in self._streams: return self._streams[kind]
         evidence=[]
         try:
-            _require(self.function.validation!='invalid','invalid source function')
+            self._association()
             if type(kind) is int: offset=self._table(kind,False,evidence)
             else:
                 _require(kind in ('pcsp','pcfile','pcln'),'unknown stream')
@@ -161,7 +182,7 @@ class PCFunction:
         if index in self._funcdata: return self._funcdata[index]
         evidence=[]; offset=None; address=None
         try:
-            _require(self.function.validation!='invalid','invalid source function')
+            self._association()
             offset=self._table(index,True,evidence)
             _require(offset!=0xffffffff,'funcdata absent','absent')
             base=self.module.fields.get('gofunc',FieldObservation()).value
@@ -314,7 +335,7 @@ class PCFunction:
         for name in ('pcsp','pcfile','pcln'):
             stream=self.stream(name)
             target=logical if name=='pcsp' else source_logical
-            relative=target-self.logical_start if target is not None else None
+            relative=target-self.logical_start if target is not None and self.logical_start is not None else None
             row=next((r for r in stream.intervals if relative is not None and r.start<=relative<r.end),None)
             if row is None:
                 result[name]=_value(status=stream.status if stream.status in ('partial','invalid') else 'unavailable',issues=stream.issues,evidence=stream.evidence)

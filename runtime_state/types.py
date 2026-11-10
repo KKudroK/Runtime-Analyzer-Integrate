@@ -7,7 +7,7 @@ Dynamic reflect descriptors and typemap substitution are intentionally unresolve
 from collections import deque
 from dataclasses import replace
 from .models import FieldObservation, TypeCatalog, TypeRecord
-from .modules import contains, slice_range
+from .modules import contains, image_contains, slice_range
 
 _KIND_STRUCT = {17:'ArrayType',18:'ChanType',19:'FuncType',20:'InterfaceType',
                 21:'MapType',22:'PtrType',23:'SliceType',25:'StructType'}
@@ -215,8 +215,8 @@ def recover_types(reader, modules, profile):
                 cursor+=size
         else:
             links=module.slices.get('typelinks'); region=slice_range(links,4)
-            if region[0] is None:
-                unresolved.append((module.module_address,'typelinks unavailable')); complete=False; continue
+            if region[0] is None or not image_contains(module,region[0],region[1]-region[0]):
+                unresolved.append((module.module_address,'typelinks unavailable/outside selected image')); complete=False; continue
             count=links.length.value
             for i in range(count):
                 if i>=reader.budget.limits.max_types:
@@ -235,14 +235,14 @@ def recover_types(reader, modules, profile):
         if profile.release=='go1.26.10':
             link_range=slice_range(links,8)
             if links is None: continue
-            if link_range[0] is None:
-                unresolved.append((module.module_address,'itablinks unavailable')); complete=False; continue
+            if link_range[0] is None or not image_contains(module,link_range[0],link_range[1]-link_range[0]):
+                unresolved.append((module.module_address,'itablinks unavailable/outside selected image')); complete=False; continue
             addresses=[]
             for i in range(min(links.length.value,reader.budget.limits.max_collection_elements)):
                 item=reader.field(link_range[0]+8*i,8)
                 if item.value is None:
                     unresolved.append((module.module_address,'itab link unavailable',item)); complete=False
-                else: addresses.append(item.value)
+                else: addresses.append((item.value,item))
             if len(addresses)<links.length.value: complete=False
         else:
             addresses=None
@@ -253,14 +253,16 @@ def recover_types(reader, modules, profile):
         while (cursor<region[1] if addresses is None else count<len(addresses)):
             if count>=reader.budget.limits.max_collection_elements:
                 unresolved.append((module.module_address,'itab count limit')); complete=False; break
-            at=cursor if addresses is None else addresses[count]; count+=1
+            at=cursor if addresses is None else addresses[count][0]
+            link=None if addresses is None else addresses[count][1]; count+=1
             evidence=[]; entry={'address':at,'module_address':module.module_address,'status':'partial','issues':(),'functions':()}
+            if link is not None: entry['link']=link; evidence.append(link)
             try:
+                _need(image_contains(module,at,32),'itab header outside selected image')
                 if addresses is not None:
-                    origin=reader.memory.find_mapping(module.metadata.header.address) if module.metadata else reader.memory.find_mapping(module.module_address)
-                    mapping=reader.memory.find_mapping(at) if type(at) is int and 0<at<1<<64 else None
-                    _need(origin and mapping and origin.path.startswith('/') and mapping.path==origin.path and mapping.readable and mapping.selected,'itab outside selected image')
-                    bounds=(mapping.start,mapping.end)
+                    # Individual reads remain positioned; union membership is
+                    # checked again after the variable function extent is known.
+                    bounds=(0,1<<64)
                 else: bounds=region
                 _need(contains(bounds,at,32),'itab header outside bounds')
                 observed={k:reader.field(at+off,width) for k,(off,width) in profile.layouts['ITab'].items()}
@@ -276,7 +278,7 @@ def recover_types(reader, modules, profile):
                 _need(methods<=reader.budget.limits.max_collection_elements,'itab methods limit',False)
                 _need(fun==0 or methods>0,'itab implementation with empty interface')
                 n=1 if fun==0 else methods; size=24+8*n
-                _need(contains(bounds,at,size),'itab function extent outside bounds')
+                _need(contains(bounds,at,size) and image_contains(module,at,size),'itab function extent outside selected image/bounds')
                 functions=tuple(reader.field(at+24+8*i,8) for i in range(n)); evidence.extend(functions)
                 entry['functions']=functions; entry['size']=size
                 _need(all(f.value is not None for f in functions),'itab functions unavailable',False)
