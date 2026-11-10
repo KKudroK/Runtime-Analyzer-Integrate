@@ -272,6 +272,7 @@ class PCFunction:
                     _require(depth>0,'ArgInfo aggregate underflow'); depth-=1; entries.append({'marker':'end_aggregate'})
                 elif b in (251,252): entries.append({'marker':'offset_too_large' if b==251 else 'ellipsis'})
                 else:
+                    _require(b<self.profile.constants['abi']['TraceArgsSpecial'],'reserved ArgInfo opcode')
                     size=byte(); _require(0<=size<=8,'ArgInfo scalar size outside word')
                     entries.append({'offset':b,'size':size})
             result.update(status='valid',completion=True)

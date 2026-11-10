@@ -208,6 +208,7 @@ class RootReport:
     status: str = 'not_run'
     completion: bool = False
     issues: tuple[str, ...] = ()
+    regions: tuple[object, ...] = ()
 
 
 @dataclass(frozen=True)
