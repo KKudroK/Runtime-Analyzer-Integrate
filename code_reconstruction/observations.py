@@ -396,6 +396,10 @@ class _Linker:
                     target=registers.get(operand.get('register'))
                     if target is not None:self.candidate(code,call,'snapshot_register',target,
                         frame_identity=row['frame_identity'],register=operand.get('register'))
+                    else:
+                        self.emit(code,dict(kind='unresolved_call_operand',call_pc=call.address,
+                            frame_identity=row['frame_identity'],register=operand.get('register'),roles='unknown'),
+                            'operand_register_value_unavailable')
                 elif operand.get('kind')=='memory':
                     ins=self.ctx._instruction_indexes[code.key].by_address[call.address]
                     address=self.memory_address(operand,registers,ins)
