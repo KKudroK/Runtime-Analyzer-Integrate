@@ -78,7 +78,7 @@ def analyze_calls(ctx, functions):
             previous=updated
             if not all_current:
                 report.issues.append('retained_or_incomplete_dataflow_revision');break
-        if not report.converged and not report.issues:
+        else:
             report.issues.append('summary_updates_limit')
     except AdvancedLimit as exc:
         report.issues.append(str(exc))
