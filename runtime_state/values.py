@@ -255,7 +255,7 @@ def decode_value(reader, view, types, profile, *, _admitted=None):
         else:
             for i,field in enumerate(fields):
                 if i>=reader.budget.limits.max_collection_elements: break
-                if not reader.budget.remaining('slots') or not reader.budget.remaining('edges') or not reader.budget.remaining('views'):
+                if not reader.budget.remaining('slots') or not reader.budget.remaining('edges'):
                     d.issue('struct work budget exhausted'); break
                 offset=getattr(field.get('Offset'),'value',None); tid=refs[i] if i<len(refs) else None
                 child=types.records.get(tid)

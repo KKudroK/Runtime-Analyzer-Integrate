@@ -26,7 +26,7 @@ def _allocation(index, address, extent, budget):
             found.append(row)
             if len(found)==2: return 'ambiguous',tuple(found)
         i-=1
-    if not found: return 'outside_heap',()
+    if not found: return 'not_in_heap_catalog',()
     row=found[0]; payload=row.get('payload_address'); size=row.get('payload_size')
     if not extent_ok(payload,size) or address<payload or address+extent>payload+size:
         return 'outside_payload',(row,)

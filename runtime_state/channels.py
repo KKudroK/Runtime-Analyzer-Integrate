@@ -20,9 +20,9 @@ def _waiting(d, goroutine, node):
 def _queue(d, channel, address, name):
     first,last=d.field(address,8),d.field(address+8,8)
     result={'first':hex(first) if first is not None else None,'last':hex(last) if last is not None else None,'nodes':[]}
-    if first is None or last is None: return result
-    if not first and not last: return result
-    if not first or not last:
+    if first is None: return result
+    if not first and last in (None,0): return result
+    if not first or last==0:
         d.issue('inconsistent wait queue endpoints')
     current,previous=first,0; seen=set(); terminal=None
     for _ in range(d.reader.budget.limits.max_collection_elements):
@@ -56,7 +56,7 @@ def _queue(d, channel, address, name):
             d.edge(current+d.profile.layouts['sudog']['elem'][0]+8,h['elem_vu'],'wait_storage',issues=('not a queued message',))
         terminal=current; previous,current=current,h['next']
     if current not in (0,): d.issue('wait queue preview incomplete')
-    if terminal!=last: d.issue('wait queue last conflict')
+    if last is not None and terminal!=last: d.issue('wait queue last conflict')
     return result
 
 
@@ -82,17 +82,17 @@ def decode_channel(d, record, address):
     if None not in (count,cap,send,recv):
         ring=count<=cap and (count==0 and send==recv==0 if cap==0 else send<cap and recv<cap and send==(recv+count)%cap)
         if not ring: d.issue('inconsistent channel ring')
-    if valid and None not in (count,cap,buf,recv) and count<=cap:
-        if count and (not cap or (elem.size and (not buf or not extent_ok(buf,cap*elem.size)))):
-            d.issue('invalid channel buffer extent')
-        elif cap and recv<cap:
-            for index in range(min(count,d.reader.budget.limits.max_collection_elements)):
-                if not d.reader.budget.remaining('slots') or not d.reader.budget.remaining('edges'):
-                    d.issue('channel queue work budget exhausted'); break
-                physical=(recv+index)%cap; slot=buf+physical*elem.size
-                d.fields['queue'].append({'index':index,'physical_index':physical,**d.link(slot,elem.id,'channel_element',slot)})
-                if d.fields['queue'][-1]['view_id'] is None: break
-            if len(d.fields['queue'])!=count: d.issue('channel queue preview incomplete')
+    buffer_valid=True
+    if valid and None not in (cap,buf) and cap and elem.size and (not buf or not extent_ok(buf,cap*elem.size)):
+        buffer_valid=False; d.issue('invalid channel buffer extent')
+    if valid and buffer_valid and None not in (count,cap,buf,recv) and count<=cap and cap and recv<cap:
+        for index in range(min(count,d.reader.budget.limits.max_collection_elements)):
+            if not d.reader.budget.remaining('slots') or not d.reader.budget.remaining('edges'):
+                d.issue('channel queue work budget exhausted'); break
+            physical=(recv+index)%cap; slot=buf+physical*elem.size
+            d.fields['queue'].append({'index':index,'physical_index':physical,**d.link(slot,elem.id,'channel_element',slot)})
+            if d.fields['queue'][-1]['view_id'] is None: break
+        if len(d.fields['queue'])!=count: d.issue('channel queue preview incomplete')
     for name in ('recvq','sendq'):
         offset,_=d.profile.layouts['hchan'][name]
         d.fields[name]=_queue(d,pointer,pointer+offset,name)
