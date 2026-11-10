@@ -175,6 +175,7 @@ class GoroutineRecord:
     completion: bool = False
     issues: tuple[str, ...] = ()
     evidence: tuple[object, ...] = ()
+    native_fields: Mapping[str, FieldObservation] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -277,7 +278,8 @@ def _address(value):
 
 _PRIVATE_FIELDS = frozenset(('evidence', 'read', 'raw', 'metadata', 'profile', 'usage'))
 _ADDRESS_FIELDS = frozenset(('address', 'source_address', 'target_address', 'pc', 'sp',
-    'bp', 'fp', 'start', 'end', 'start_address', 'end_address', 'header', 'data_address',
+    'bp', 'fp', 'raw_pc', 'lookup_pc', 'sp_lookup_pc', 'stackmap_pc', 'argp', 'varp',
+    'return_address_at', 'return_pc', 'start', 'end', 'start_address', 'end_address', 'header', 'data_address',
     'payload_address', 'type_address', 'module_address', 'entry_address'))
 
 
@@ -306,6 +308,15 @@ def _summary(value, *, addresses=False):
     return value
 
 
+def _frame_summary(frame):
+    result = _summary(frame, addresses=True)
+    if isinstance(frame, Mapping):
+        identity = frame.get('function')
+        if isinstance(identity, tuple) and len(identity) == 2:
+            result['function'] = {'module_address': _address(identity[0]), 'index': identity[1]}
+    return result
+
+
 @dataclass(frozen=True)
 class RuntimeStateReport:
     go_version: str | None
@@ -328,7 +339,7 @@ class RuntimeStateReport:
         goroutines = [{
             'address': _address(record.address), 'goid': record.goid,
             'status': record.status, 'context_source': record.context_source,
-            'frames': _summary(record.frames, addresses=True),
+            'frames': [_frame_summary(frame) for frame in record.frames],
             'fields': _summary(record.fields), 'completion': record.completion,
             'issues': list(record.issues),
         } for record in self.goroutines.records]
