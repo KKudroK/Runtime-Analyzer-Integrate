@@ -1,5 +1,5 @@
 """Input-local code evidence and one cumulative code reconstruction budget."""
-from dataclasses import dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields
 
 from memory_input.models import PreparedInput
 from runtime_state.models import RuntimeStateReport
@@ -12,6 +12,7 @@ class CodeLimits:
     max_instructions: int = 1_000_000
     max_blocks: int = 200_000
     max_edges: int = 400_000
+    max_calls: int = 200_000
     max_ir_nodes: int = 2_000_000
     max_worklist_steps: int = 1_000_000
     max_block_updates: int = 64
@@ -26,7 +27,7 @@ class CodeLimits:
                 raise ValueError(f'{item.name} must be a positive 64-bit integer')
 
 
-_BUDGET_KINDS = ('read_bytes', 'functions', 'instructions', 'blocks', 'edges',
+_BUDGET_KINDS = ('read_bytes', 'functions', 'instructions', 'blocks', 'edges', 'calls',
                  'ir_nodes', 'worklist_steps', 'expression_nodes')
 
 
@@ -43,6 +44,7 @@ class CodeBudget:
     instructions: int = field(default=0, init=False)
     blocks: int = field(default=0, init=False)
     edges: int = field(default=0, init=False)
+    calls: int = field(default=0, init=False)
     ir_nodes: int = field(default=0, init=False)
     worklist_steps: int = field(default=0, init=False)
     expression_nodes: int = field(default=0, init=False)
@@ -99,6 +101,53 @@ class Instruction:
 
 
 @dataclass
+class Block:
+    start: int
+    end: int
+    instructions: list[int]
+    terminator: str
+    entry_reachable: bool = True
+
+    def to_dict(self):
+        return asdict(self)
+
+
+@dataclass
+class ControlEdge:
+    source_block: int
+    instruction: int
+    kind: str
+    target: int | None
+    destination_block: int | None
+    status: str
+    reason: str | None = None
+    condition: str | None = None
+
+    def to_dict(self):
+        return asdict(self)
+
+
+@dataclass
+class CallSite:
+    caller: list
+    address: int
+    kind: str
+    form: str
+    target: int | None
+    expression: dict | None
+    callee: dict | None
+    target_kind: str | None
+    target_offset: int | None
+    boundary_status: str
+    possible_continuation: int | None
+    status: str
+    reason: str | None = None
+
+    def to_dict(self):
+        return asdict(self)
+
+
+@dataclass
 class FunctionCode:
     module_address: int | None
     function: dict
@@ -113,6 +162,12 @@ class FunctionCode:
     issues: list[str] = field(default_factory=list)
     unexplored_instructions: list = field(default_factory=list)
     unexplored_targets: list = field(default_factory=list)
+    blocks: list[Block] = field(default_factory=list)
+    edges: list[ControlEdge] = field(default_factory=list)
+    calls: list[CallSite] = field(default_factory=list)
+    unreachable_instructions: list[int] = field(default_factory=list)
+    cfg_closed: bool = False
+    budget_events: list = field(default_factory=list)
 
     @property
     def key(self):
@@ -126,6 +181,10 @@ class CodeContext:
     budget: CodeBudget = field(default_factory=CodeBudget)
     functions: dict = field(default_factory=dict, init=False)
     decoded: dict = field(default_factory=dict, init=False)
+    cfg: dict = field(default_factory=dict, init=False)
+    _function_index: object = field(default=None, init=False, repr=False)
+    _instruction_indexes: dict = field(default_factory=dict, init=False, repr=False)
+    _pending_calls: dict = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self):
         memory = self.prepared.memory

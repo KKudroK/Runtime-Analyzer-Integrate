@@ -1,6 +1,7 @@
 """Code reconstruction APIs; no command-line entry point or implicit output."""
-from .models import CodeBudget, CodeContext, CodeLimits, FunctionCode, Instruction
+from .models import Block, CallSite, CodeBudget, CodeContext, CodeLimits, ControlEdge, FunctionCode, Instruction
 from .decode import decode_function
+from .cfg import build_cfg, reconcile_calls
 
 __all__ = ['CodeBudget', 'CodeContext', 'CodeLimits', 'FunctionCode', 'Instruction',
-           'decode_function']
+           'decode_function', 'build_cfg', 'reconcile_calls', 'Block', 'ControlEdge', 'CallSite']
