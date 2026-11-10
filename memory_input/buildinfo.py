@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 
 from .buildinfo_text import parse_build_settings
 from .elf import ADDRESS_LIMIT
-from .errors import MemoryReadError
+from .errors import MemoryReadError, InputChangedError
 from .images import build_scan_ranges, _subtract
 from .models import BuildInfoCandidate, BuildInfoReport, EvidenceRange, ScanRange, ScanUsage
 
@@ -123,14 +123,49 @@ def _associate(candidate, images):
     end = candidate.version_end or candidate.address + len(MAGIC)
     matches = [image.image_id for image in images.images if not list(_subtract(
         candidate.address, end, [(r.start, r.end) for r in image.load_ranges]))]
-    return replace(candidate, image_id=matches[0] if len(matches) == 1 else None)
+    image_id = matches[0] if len(matches) == 1 else None
+    settings_spans = [e for e in candidate.evidence if e.role == 'settings']
+    settings_matches = [image.image_id for image in images.images if settings_spans and all(
+        not list(_subtract(e.address, e.address + e.size, [(r.start, r.end) for r in image.load_ranges]))
+        for e in settings_spans)]
+    settings_id = settings_matches[0] if len(settings_matches) == 1 else None
+    candidate = replace(candidate, image_id=image_id, settings_image_id=settings_id)
+    if image_id is not None and settings_spans and settings_id != image_id:
+        candidate = replace(candidate, settings_status='unbound', issues=(*candidate.issues,
+            f'settings extent outside version image; decoded state was {candidate.settings_status}'))
+    return candidate
+
+
+def _scan_edges(fragment, starts, ends):
+    """Join only adjacent captured bytes, even when priority visits the right side first.
+
+    Keep at most 13 prefix/suffix bytes per disjoint scanned run, not per chunk.
+    The full fragment is scanned once and no overlap bytes are read again.
+    """
+    address, data = fragment.address, fragment.data
+    end = address + len(data)
+    left_start = ends.pop(address, None)
+    left = starts.pop(left_start) if left_start is not None else None
+    right = starts.pop(end, None)
+    if right:
+        ends.pop(right[0])
+    prefix = left[2] if left else b''
+    suffix = right[1] if right else b''
+    start = left_start if left else address
+    stop = right[0] if right else end
+    head = ((left[1] if left else b'') + data[:13] + suffix)[:13]
+    tail = (prefix + data[-13:] + (right[2] if right else b''))[-13:]
+    starts[start] = (stop, head, tail)
+    ends[stop] = start
+    return address - len(prefix), prefix + data + suffix
 
 
 def scan_buildinfo(memory, images, *, limits):
     ranges = build_scan_ranges(memory, images)
     candidates, unscanned, issues = [], [], []
     budget = DecodeBudget(limits.max_decode_bytes)
-    scan_bytes, tail, previous = 0, b'', None
+    scan_bytes = 0
+    scanned_starts, scanned_ends = {}, {}
     hits = set()
     stopped = False
     for region in ranges:
@@ -149,13 +184,14 @@ def scan_buildinfo(memory, images, *, limits):
             result = memory.read_va_partial(cursor, size)
             scan_bytes += sum(len(f.data) for f in result.fragments)
             for gap in result.gaps:
-                unscanned.append(ScanRange(gap.start, gap.end, region.image_id, region.purpose))
                 issues.append(f'scan gap at {gap.start:#x}: {gap.reason}')
+            if result.gaps:
+                try:
+                    memory.verify_unchanged()
+                except InputChangedError:
+                    pass
             for fragment in result.fragments:
-                if previous != fragment.address:
-                    tail = b''
-                data = tail + fragment.data
-                base = fragment.address - len(tail)
+                base, data = _scan_edges(fragment, scanned_starts, scanned_ends)
                 offset = 0
                 while (position := data.find(MAGIC, offset)) >= 0:
                     address = base + position
@@ -165,13 +201,17 @@ def scan_buildinfo(memory, images, *, limits):
                     if len(hits) >= limits.max_candidates:
                         stopped = True
                         issues.append('BuildInfo candidate limit reached')
+                        owner = next((r for r in ranges if r.start <= address < r.end), region)
+                        unscanned.append(replace(owner, start=address, end=address + len(MAGIC)))
                         break
                     hits.add(address)
                     candidate = decode_buildinfo(memory, address, limits=limits, budget=budget)
                     candidates.append(_associate(candidate, images))
-                tail, previous = data[-13:], fragment.address + len(fragment.data)
                 if stopped:
                     break
+            # Any failed captured read ends this scan. Successful bytes remain
+            # accounted for; an I/O failure must never create unbounded retries.
+            stopped = stopped or bool(result.gaps)
             if stopped:
                 unscanned.append(replace(region, start=cursor))
                 break

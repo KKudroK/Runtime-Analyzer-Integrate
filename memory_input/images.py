@@ -97,7 +97,7 @@ def _subtract(start, end, occupied):
 
 
 def discover_images(memory, limits):
-    images, issues = [], []
+    images, issues, unresolved = [], [], []
     anchors = [m for m in memory.file_mappings if m.file_offset == 0]
     inventory_complete = len(anchors) <= limits.max_images
     for mapping in anchors[:limits.max_images]:
@@ -105,6 +105,7 @@ def discover_images(memory, limits):
             images.append(_read_image(memory, mapping, limits))
         except (InputFormatError, MemoryReadError, ValueError) as exc:
             issues.append(f'image at {mapping.start:#x}: {exc}')
+            unresolved.append(mapping)
     if not inventory_complete:
         issues.append('image inventory limit reached')
     executable = memory.capture.executable
@@ -122,6 +123,10 @@ def discover_images(memory, limits):
             issues.append('executable and AUXV image evidence disagree')
         else:
             candidates = [i for i in path_matches if not observed or i in aux_matches]
+            unresolved_main = any(normalized_path(m.path) == normalized_path(executable) for m in unresolved)
+            if unresolved_main and len(observed) < 4:
+                issues.append('unresolved executable header prevents unique main image selection')
+                candidates = []
             if len(candidates) == 1:
                 selected = candidates[0]
                 basis = ['manifest_executable', 'NT_FILE', 'resident_ELF']
@@ -140,7 +145,7 @@ def discover_images(memory, limits):
     captured = [(r.start, r.end) for r in memory.captured_ranges]
     gaps = tuple(MemoryGap(a, b, 'not_captured') for r in main_ranges
                  for a, b in _subtract(r.start, r.end, captured))
-    return ImageReport(images, main_id, status, main_ranges, gaps, tuple(issues), inventory_complete)
+    return ImageReport(images, main_id, status, main_ranges, gaps, tuple(issues), inventory_complete, tuple(m.start for m in unresolved))
 
 
 def build_scan_ranges(memory, images):

@@ -189,6 +189,7 @@ class ImageReport:
     search_coverage: tuple[MemoryGap, ...] = ()
     issues: tuple[str, ...] = ()
     inventory_complete: bool = True
+    unresolved_headers: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -214,6 +215,7 @@ class BuildInfoCandidate:
     issues: tuple[str, ...] = ()
     version_end: int | None = None
     settings_text: str | None = None
+    settings_image_id: str | None = None
 
 
 @dataclass(frozen=True)

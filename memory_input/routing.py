@@ -26,6 +26,8 @@ def select_backend(capture, images, builds):
             return result('conflict', 'main image has conflicting Go versions')
         values = {}
         for candidate in target:
+            if candidate.settings_image_id != main:
+                continue
             for key, value in candidate.settings:
                 if key in ROUTING_SETTINGS:
                     values.setdefault(key, set()).add(value)
