@@ -280,7 +280,7 @@ _PRIVATE_FIELDS = frozenset(('evidence', 'read', 'raw', 'metadata', 'profile', '
 _ADDRESS_FIELDS = frozenset(('address', 'source_address', 'target_address', 'pc', 'sp',
     'bp', 'fp', 'raw_pc', 'lookup_pc', 'sp_lookup_pc', 'stackmap_pc', 'argp', 'varp',
     'return_address_at', 'return_pc', 'start', 'end', 'start_address', 'end_address', 'header', 'data_address',
-    'payload_address', 'type_address', 'module_address', 'entry_address'))
+    'payload_address', 'type_address', 'module_address', 'entry_address', 'span_address', 'mheap_address'))
 
 
 def _summary(value, *, addresses=False):
@@ -299,10 +299,17 @@ def _summary(value, *, addresses=False):
         value = {item.name: getattr(value, item.name) for item in fields(value)
                  if item.name not in _PRIVATE_FIELDS}
     if isinstance(value, Mapping):
-        return {str(key): (_address(item) if addresses and key in _ADDRESS_FIELDS
+        result={str(key): (_address(item) if addresses and key in _ADDRESS_FIELDS
                           and (item is None or type(item) is int)
                           else _summary(item, addresses=addresses))
                 for key, item in value.items() if not addresses or key not in _PRIVATE_FIELDS}
+        if addresses:
+            if 'candidate_headers' in value:
+                result['candidate_headers']=[_address(header) for header in value['candidate_headers']]
+            identity=value.get('type_id')
+            if isinstance(identity,tuple) and len(identity)==2:
+                result['type_id']={'module_address':_address(identity[0]),'address':_address(identity[1])}
+        return result
     if isinstance(value, (tuple, list)):
         return [_summary(item, addresses=addresses) for item in value]
     return value
