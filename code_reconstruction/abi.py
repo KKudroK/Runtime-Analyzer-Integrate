@@ -34,6 +34,8 @@ def observed(value):
 
 
 def normal_abi(ctx, code, *, decision=None):
+    if code.metadata is None or code.anchor_status != 'accepted':
+        return False
     decision = decision or select_runtime_profile(ctx.prepared)
     if (decision.status != 'selected' or decision.go_version not in ABI_PROFILES
             or decision.go_version != ctx.runtime.go_version):
