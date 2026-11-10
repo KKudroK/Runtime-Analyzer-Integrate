@@ -18,6 +18,10 @@ class CodeLimits:
     max_block_updates: int = 64
     max_value_candidates: int = 8
     max_summary_updates: int = 4
+    max_type_depth: int = 32
+    max_type_nodes: int = 4096
+    max_model_bytes: int = 4096
+    max_summary_expr_nodes: int = 4096
     max_expression_nodes: int = 1_000_000
 
     def __post_init__(self):
@@ -171,6 +175,9 @@ class FunctionCode:
     ir: object = field(default=None, repr=False)
     dataflow: object = field(default=None, repr=False)
     dataflow_attempts: list = field(default_factory=list, repr=False)
+    signature: object = field(default=None, repr=False)
+    summary: object = field(default=None, repr=False)
+    call_analysis: object = field(default=None, repr=False)
     _unresolved_edges: int = field(default=0, init=False, repr=False)
 
     @property
@@ -189,6 +196,7 @@ class CodeContext:
     _session_token: object = field(default_factory=object, init=False, repr=False)
     evidence: object = field(default=None, init=False, repr=False)
     engine_budget: object = field(default=None, init=False, repr=False)
+    call_analysis: object = field(default=None, init=False, repr=False)
     _function_index: object = field(default=None, init=False, repr=False)
     _instruction_indexes: dict = field(default_factory=dict, init=False, repr=False)
     _pending_calls: dict = field(default_factory=dict, init=False, repr=False)

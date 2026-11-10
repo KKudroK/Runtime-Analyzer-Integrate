@@ -9,3 +9,6 @@ __all__ = ['CodeBudget', 'CodeContext', 'CodeLimits', 'FunctionCode', 'Instructi
 from .ir import lift_function
 from .dataflow import solve_function
 __all__ += ['lift_function', 'solve_function']
+
+from .calls import analyze_calls
+__all__ += ['analyze_calls']

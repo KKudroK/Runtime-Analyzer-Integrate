@@ -17,7 +17,10 @@ class AdvancedLimit(Exception):
 class EngineBudget:
     _kinds = dict(ir_ops='ir_nodes', ssa_values='ir_nodes', memory_cells='ir_nodes',
                   def_use_edges='ir_nodes', effect_bindings='ir_nodes',
-                  expression_nodes='ir_nodes', worklist_updates='worklist_steps')
+                  expression_nodes='ir_nodes', worklist_updates='worklist_steps',
+                  abi_components='ir_nodes', signature_nodes='ir_nodes',
+                  signature_bindings='ir_nodes', summary_nodes='ir_nodes',
+                  model_bytes='ir_nodes')
 
     def __init__(self, shared):
         self.shared = shared

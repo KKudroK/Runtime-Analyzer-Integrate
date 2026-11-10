@@ -24,3 +24,13 @@ def _call_targets(code):
             and call.kind == 'call' and call.status == 'resolved'
             and call.target_kind == 'entry' and call.boundary_status == 'verified'
             and call.target == call.callee['entry_pc']}
+
+
+def _exact_owner(ctx, pc):
+    """Reuse the canonical metadata interval index, including overlap refusal."""
+    if ctx._function_index is None:
+        return None
+    owner, reason = ctx._function_index.lookup(pc)
+    if reason is not None or owner['entry_pc'] != pc:
+        return None
+    return owner['module_address'], owner['index']
