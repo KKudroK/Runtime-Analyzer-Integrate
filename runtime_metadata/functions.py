@@ -66,6 +66,8 @@ def _read_name(memory, address, size, budget):
 
 def _code_ranges(module, start, end):
     """Keep relocated sections separate and reject untranslatable logical gaps."""
+    if start == end:
+        return ()
     cursor, ranges = start, []
     for section in module.text_sections:
         if section.end <= cursor or section.vaddr >= end:
@@ -150,8 +152,8 @@ def recover_functions(memory: ProcessMemory, module: ModuleRecord, profile: Meta
                     upper = pc
             except ValueError as exc:
                 contradiction(f'invalid {label}: {exc}')
-        if ((entry is not None and following is not None and entry >= following)
-                or previous_entry is not None and any(value is not None and previous_entry >= value
+        if ((entry is not None and following is not None and entry > following)
+                or previous_entry is not None and any(value is not None and previous_entry > value
                                                         for value in (entry, following))):
             contradiction('invalid ftab entry order')
         if entry is not None:
