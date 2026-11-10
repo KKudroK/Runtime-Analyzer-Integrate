@@ -140,12 +140,12 @@ def recover_functions(memory: ProcessMemory, module: ModuleRecord, profile: Meta
         offset = observe('ftab.funcoff', ftab+index*profile.ftab_entry_size+4, 4)
         following = observe('ftab.nextEntryOff', ftab+(index+1)*profile.ftab_entry_size, 4)
         entry_address, upper, ranges, capture = None, None, (), 'not_checked'
-        for value, terminal, label in ((entry, False, 'entry'),
-                                      (following, index == count-1, 'upper bound')):
+        # Nondecreasing ftab entries may alias the verified final text end.
+        for value, label in ((entry, 'entry'), (following, 'upper bound')):
             if value is None:
                 continue
             try:
-                pc = text_address(module, value, terminal=terminal)
+                pc = text_address(module, value, terminal=True)
                 if label == 'entry':
                     entry_address = pc
                 else:
@@ -180,7 +180,7 @@ def recover_functions(memory: ProcessMemory, module: ModuleRecord, profile: Meta
                 # A missing ftab entry cannot hide an independently bad _func PC.
                 if func_entry is not None:
                     try:
-                        text_address(module, func_entry)
+                        text_address(module, func_entry, terminal=True)
                     except ValueError as exc:
                         contradiction(f'invalid _func entry: {exc}')
                 name_offset = fields['nameOff'].value
