@@ -197,24 +197,14 @@ def discover_allgs(reader, modules, metadata, profile):
                         data=int.from_bytes(blob[offset:offset+8],'little')
                         n=int.from_bytes(blob[offset+8:offset+16],'little',signed=True)
                         cap=int.from_bytes(blob[offset+16:offset+24],'little',signed=True)
-                        if not (data>0 and data%8==0 and 0<n<=cap and n<=reader.budget.limits.max_goroutines and data+cap*8<1<<64): continue
+                        if not (data>0 and data%8==0 and 0<n<=cap and data+cap*8<1<<64): continue
                         if header in candidates:
                             c=candidates[header]
                             candidates[header]=replace(c,discovery_basis=tuple(dict.fromkeys(c.discovery_basis+('module_global',))))
                             continue
-                        # Reject obvious non-g slices cheaply before allocating
-                        # candidate count; retain each readable/missing slot later.
-                        plausible=False
-                        # ponytail: three-slot structural prefilter; code-derived
-                        # headers bypass it. Expand only with bounded scan evidence.
-                        for probe in range(min(n,3)):
-                            pointer=reader.field(data+probe*8,8)
-                            if pointer.value is None: continue
-                            first=observe(pointer.value)
-                            if first is None:
-                                scan_issues.append('goroutine visit budget exhausted'); break
-                            if first['status']=='valid': plausible=True; break
-                        if not plausible: continue
+                        # Charge every structural proposal before dereferencing;
+                        # common validation retains capture gaps and the permitted
+                        # member prefix, rejecting only observed contradictions.
                         if not reader.budget.consume('candidates',1): break
                         c=_validate(reader,header,profile,('module_global',),observe,(result,))
                         if c.status!='invalid': candidates[header]=c
