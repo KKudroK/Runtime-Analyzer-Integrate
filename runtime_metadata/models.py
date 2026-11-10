@@ -120,6 +120,8 @@ class FunctionRecord:
     fields: dict[str, FieldObservation] = field(default_factory=dict)
     evidence: tuple[EvidenceRange, ...] = ()
     issues: tuple[str, ...] = ()
+    name_read: ReadResult | None = None
+    validation: str = 'not_checked'
 
 
 @dataclass(frozen=True)
