@@ -168,6 +168,7 @@ class FunctionCode:
     unreachable_instructions: list[int] = field(default_factory=list)
     cfg_closed: bool = False
     budget_events: list = field(default_factory=list)
+    _unresolved_edges: int = field(default=0, init=False, repr=False)
 
     @property
     def key(self):

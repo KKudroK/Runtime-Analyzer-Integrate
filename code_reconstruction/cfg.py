@@ -75,7 +75,14 @@ def _index(ctx, code):
 
 def _closed(flow):
     flow.cfg_closed = (flow.processing_complete and bool(flow.blocks)
-                       and all(e.status in ('resolved', 'external_resolved') for e in flow.edges))
+                       and flow._unresolved_edges == 0)
+
+
+def _edge_status(flow, edge, status, reason):
+    # Update only the changed edge; new callees must not rescan the caller CFG.
+    flow._unresolved_edges += (int(status not in ('resolved', 'external_resolved'))
+                               - int(edge.status not in ('resolved', 'external_resolved')))
+    edge.status, edge.reason = status, reason
 
 
 def _resolve_boundary(ctx, flow, call, edge):
@@ -97,9 +104,9 @@ def _resolve_boundary(ctx, flow, call, edge):
     # A missing local boundary or instruction conflict is never repaired by metadata.
     if edge is not None and edge.status not in ('resolved', 'conflict'):
         if call.status == 'resolved':
-            edge.status, edge.reason = 'external_resolved', 'verified_function_target'
+            _edge_status(flow, edge, 'external_resolved', 'verified_function_target')
         else:
-            edge.status, edge.reason = call.status, call.reason
+            _edge_status(flow, edge, call.status, call.reason)
     return True
 
 
@@ -233,6 +240,7 @@ def build_cfg(ctx, function_code):
                 status, reason = 'unresolved', 'unverified_function_target'
             edge = ControlEdge(block.start, ins.address, kind, target, destination, status, reason, condition)
             flow.edges.append(edge)
+            flow._unresolved_edges += int(status not in ('resolved', 'external_resolved'))
             if kind == 'call' or kind in ('jump', 'taken') and status != 'resolved':
                 call_edges[ins.address] = edge
 
@@ -266,7 +274,7 @@ def build_cfg(ctx, function_code):
                 key = callee['module_address'], callee['index']
                 ctx._pending_calls.setdefault(key, []).append((flow, call, edge))
         elif edge is not None and status == 'conflict':
-            edge.status, edge.reason = status, reason
+            _edge_status(flow, edge, status, reason)
     remaining = [a for a in starts if a not in owner]
     if flow.budget_events:
         flow.unexplored_instructions.extend(dict(pc=a, reason='cfg budget exhausted') for a in remaining)
