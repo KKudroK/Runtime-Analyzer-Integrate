@@ -168,6 +168,9 @@ class FunctionCode:
     unreachable_instructions: list[int] = field(default_factory=list)
     cfg_closed: bool = False
     budget_events: list = field(default_factory=list)
+    ir: object = field(default=None, repr=False)
+    dataflow: object = field(default=None, repr=False)
+    dataflow_attempts: list = field(default_factory=list, repr=False)
     _unresolved_edges: int = field(default=0, init=False, repr=False)
 
     @property
@@ -183,6 +186,9 @@ class CodeContext:
     functions: dict = field(default_factory=dict, init=False)
     decoded: dict = field(default_factory=dict, init=False)
     cfg: dict = field(default_factory=dict, init=False)
+    _session_token: object = field(default_factory=object, init=False, repr=False)
+    evidence: object = field(default=None, init=False, repr=False)
+    engine_budget: object = field(default=None, init=False, repr=False)
     _function_index: object = field(default=None, init=False, repr=False)
     _instruction_indexes: dict = field(default_factory=dict, init=False, repr=False)
     _pending_calls: dict = field(default_factory=dict, init=False, repr=False)
@@ -192,8 +198,14 @@ class CodeContext:
         if memory is None or self.runtime.source_memory is not memory:
             raise ValueError('runtime report must belong to this open PreparedInput memory')
         memory.verify_unchanged()
+        from .analysis import EngineBudget, EvidenceStore
+        self.evidence = EvidenceStore(self._session_token)
+        self.engine_budget = EngineBudget(self.budget)
         if self.runtime.metadata is not None:
             for result in self.runtime.metadata.modules:
                 for function in result.functions:
                     self.functions.setdefault((result.module.address, function.index), []).append(
                         (result.module, function))
+
+# The original constant/address lattice and byte-memory state are canonical.
+from .data_flow.models import Value as AbstractValue, State

@@ -5,3 +5,7 @@ from .cfg import build_cfg, reconcile_calls
 
 __all__ = ['CodeBudget', 'CodeContext', 'CodeLimits', 'FunctionCode', 'Instruction',
            'decode_function', 'build_cfg', 'reconcile_calls', 'Block', 'ControlEdge', 'CallSite']
+
+from .ir import lift_function
+from .dataflow import solve_function
+__all__ += ['lift_function', 'solve_function']
