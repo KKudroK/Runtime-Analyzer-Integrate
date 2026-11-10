@@ -146,3 +146,46 @@ class CaptureInfo:
     core_hash_status: str = 'not_computed'
     core_sha256: str | None = None
     input_changed: bool = False
+
+
+@dataclass(frozen=True)
+class ImageLoad:
+    start: int
+    end: int
+    file_offset: int
+    flags: int
+
+
+@dataclass(frozen=True)
+class ImageRecord:
+    image_id: str
+    header_va: int
+    load_bias: int
+    path: str
+    raw_path: bytes
+    load_ranges: tuple[ImageLoad, ...]
+    phdr_va: int
+    phnum: int
+    phent: int
+    entry: int
+    main_basis: tuple[str, ...] = ()
+    issues: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ScanRange:
+    start: int
+    end: int
+    image_id: str | None
+    purpose: str
+
+
+@dataclass(frozen=True)
+class ImageReport:
+    images: tuple[ImageRecord, ...] = ()
+    main_image_id: str | None = None
+    main_status: str = 'unbound'
+    main_search_ranges: tuple[ScanRange, ...] = ()
+    search_coverage: tuple[MemoryGap, ...] = ()
+    issues: tuple[str, ...] = ()
+    inventory_complete: bool = True
