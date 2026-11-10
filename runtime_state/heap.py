@@ -116,7 +116,7 @@ def _slots(reader, span, types, modules, profile):
         initialized=True if scan is not None and index<scan else (True if bit else False if bit is False and scan is not None else None)
         raw.append((occupied,initialized,bit))
     known=sum(v[0] is True for v in raw); unknown=sum(v[0] is None for v in raw)
-    count=value('allocCount'); conflict=admitted==n and count is not None and not known<=count<=known+unknown
+    count=value('allocCount'); conflict=count is not None and not known<=count<=known+unknown+(n-admitted)
     if conflict: span['issues']+=('allocation counter conflicts with observed occupancy',)
     sweep=span['sweep_state']; stable=sweep in ('swept','cached_swept')
     unstable=conflict or sweep in ('sweeping','unknown')
