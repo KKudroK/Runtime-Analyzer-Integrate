@@ -1,0 +1,139 @@
+"""Input-local code evidence and one cumulative code reconstruction budget."""
+from dataclasses import dataclass, field, fields
+
+from memory_input.models import PreparedInput
+from runtime_state.models import RuntimeStateReport
+
+
+@dataclass(frozen=True)
+class CodeLimits:
+    max_read_bytes: int = 256 << 20
+    max_functions: int = 200_000
+    max_instructions: int = 1_000_000
+    max_blocks: int = 200_000
+    max_edges: int = 400_000
+    max_ir_nodes: int = 2_000_000
+    max_worklist_steps: int = 1_000_000
+    max_block_updates: int = 64
+    max_value_candidates: int = 8
+    max_summary_updates: int = 4
+    max_expression_nodes: int = 1_000_000
+
+    def __post_init__(self):
+        for item in fields(self):
+            value = getattr(self, item.name)
+            if type(value) is not int or not 0 < value < 1 << 64:
+                raise ValueError(f'{item.name} must be a positive 64-bit integer')
+
+
+_BUDGET_KINDS = ('read_bytes', 'functions', 'instructions', 'blocks', 'edges',
+                 'ir_nodes', 'worklist_steps', 'expression_nodes')
+
+
+@dataclass
+class CodeBudget:
+    """Charge before work; a refused charge preserves every usage counter.
+
+    Updates per block/summary and candidates per value are local bounds on
+    limits, rather than cumulative counters. All other work shares this budget.
+    """
+    limits: CodeLimits = field(default_factory=CodeLimits)
+    read_bytes: int = field(default=0, init=False)
+    functions: int = field(default=0, init=False)
+    instructions: int = field(default=0, init=False)
+    blocks: int = field(default=0, init=False)
+    edges: int = field(default=0, init=False)
+    ir_nodes: int = field(default=0, init=False)
+    worklist_steps: int = field(default=0, init=False)
+    expression_nodes: int = field(default=0, init=False)
+    issues: list[str] = field(default_factory=list, init=False)
+
+    @property
+    def exhausted(self):
+        return bool(self.issues)
+
+    def remaining(self, kind):
+        if kind not in _BUDGET_KINDS:
+            raise ValueError(f'unknown code budget: {kind}')
+        return getattr(self.limits, 'max_'+kind) - getattr(self, kind)
+
+    def consume(self, kind, amount):
+        if type(amount) is not int or not 0 <= amount < 1 << 64:
+            raise ValueError('budget charge must be a non-negative 64-bit integer')
+        if amount > self.remaining(kind):
+            reason = f'{kind} budget exhausted'
+            if reason not in self.issues:
+                self.issues.append(reason)
+            return False
+        setattr(self, kind, getattr(self, kind)+amount)
+        return True
+
+
+@dataclass
+class Instruction:
+    """Canonical record compatible with the existing Go1.26 IR lifter."""
+    address: int
+    size: int
+    bytes_hex: str
+    mnemonic: str
+    op_str: str
+    instruction_id: int
+    groups: list
+    operands: list
+    registers_read: list | None
+    registers_written: list | None
+    flags: dict
+    control: str
+    target: int | None
+    provenance: list
+    annotation_index: int | None = None
+    access_status: str = 'backend_reported'
+    reason: str | None = None
+
+    @property
+    def end(self):
+        return self.address + self.size
+
+    def to_dict(self):
+        return {item.name: getattr(self, item.name) for item in fields(self)}
+
+
+@dataclass
+class FunctionCode:
+    module_address: int | None
+    function: dict
+    metadata: object
+    instructions: list[Instruction] = field(default_factory=list)
+    fragments: list = field(default_factory=list)
+    gaps: list = field(default_factory=list)
+    code_evidence: dict = field(default_factory=dict)
+    anchor_status: str = 'rejected'
+    structured_complete: bool = False
+    processing_complete: bool = False
+    issues: list[str] = field(default_factory=list)
+    unexplored_instructions: list = field(default_factory=list)
+    unexplored_targets: list = field(default_factory=list)
+
+    @property
+    def key(self):
+        return self.module_address, self.function['index']
+
+
+@dataclass
+class CodeContext:
+    prepared: PreparedInput
+    runtime: RuntimeStateReport
+    budget: CodeBudget = field(default_factory=CodeBudget)
+    functions: dict = field(default_factory=dict, init=False)
+    decoded: dict = field(default_factory=dict, init=False)
+
+    def __post_init__(self):
+        memory = self.prepared.memory
+        if memory is None or self.runtime.source_memory is not memory:
+            raise ValueError('runtime report must belong to this open PreparedInput memory')
+        memory.verify_unchanged()
+        if self.runtime.metadata is not None:
+            for result in self.runtime.metadata.modules:
+                for function in result.functions:
+                    self.functions.setdefault((result.module.address, function.index), []).append(
+                        (result.module, function))

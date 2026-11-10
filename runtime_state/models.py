@@ -354,6 +354,7 @@ class RuntimeStateReport:
     pc_metadata: PCMetadata = field(default_factory=PCMetadata)
     roots: RootReport = field(default_factory=RootReport)
     usage: RuntimeBudget | None = None
+    source_memory: object | None = field(default=None, repr=False, compare=False)
 
     def to_dict(self):
         goroutines = [{

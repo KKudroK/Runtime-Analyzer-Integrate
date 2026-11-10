@@ -63,7 +63,8 @@ def recover_runtime_state(prepared: PreparedInput, *, limits: RuntimeLimits | No
         status = ('failed' if failures or metadata.status == 'failed' else
                   'partial' if decision.status == 'conflict' else decision.status)
         return RuntimeStateReport(version, status, threads=memory.threads,
-            issues=tuple(dict.fromkeys(issues)), metadata=metadata, profile_decision=decision)
+            issues=tuple(dict.fromkeys(issues)), metadata=metadata, profile_decision=decision,
+            source_memory=memory)
 
     profile = decision.profile
     budget = RuntimeBudget(limits or RuntimeLimits())
@@ -127,4 +128,4 @@ def recover_runtime_state(prepared: PreparedInput, *, limits: RuntimeLimits | No
     memory.verify_unchanged()
     return RuntimeStateReport(version, status, memory.threads, goroutines, heap,
         graph.views, tuple(edges), tuple(dict.fromkeys(issues)), metadata, decision,
-        modules, types, pc, roots, budget)
+        modules, types, pc, roots, budget, memory)
