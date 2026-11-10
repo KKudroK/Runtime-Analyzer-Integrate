@@ -105,6 +105,7 @@ class ModuleRecord:
     text_sections: tuple[TextSection, ...] = ()
     validation: str = 'not_checked'
     issues: tuple[str, ...] = ()
+    checks: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
