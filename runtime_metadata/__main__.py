@@ -1,6 +1,7 @@
 """Simple selected-main-image metadata JSON from PodDump Core and manifest."""
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -27,10 +28,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.out is None:
             sys.stdout.write(payload)
+            sys.stdout.flush()
         else:
             with args.out.open('x', encoding='utf-8') as stream:
                 stream.write(payload)
     except OSError as exc:
+        if args.out is None and isinstance(exc, BrokenPipeError):
+            # Prevent interpreter shutdown from flushing the broken pipe again.
+            with open(os.devnull, 'wb') as sink:
+                os.dup2(sink.fileno(), sys.stdout.fileno())
         sys.stderr.write(f'{type(exc).__name__}: {exc}\n')
         return 1
     return 0 if report.status == 'complete' else 1 if report.status == 'failed' else 2
