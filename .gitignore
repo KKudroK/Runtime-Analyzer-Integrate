@@ -1,0 +1,35 @@
+# Local instructions and macOS metadata
+AGENTS.md
+.DS_Store
+._*
+
+# Tests and test outputs
+test/
+tests/
+test_*.py
+*_test.py
+*_test.go
+*.test
+.pytest_cache/
+.hypothesis/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+coverage.out
+htmlcov/
+
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.ruff_cache/
+.cache/
+.venv/
+venv/
+
+# Generated package outputs
+build/
+dist/
+*.egg-info/
