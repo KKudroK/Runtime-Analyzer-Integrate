@@ -1,6 +1,8 @@
 """Read-free snapshot relations, separate from canonical machine semantics.
 
-Physical frames and original root witnesses authorize associations. A snapshot
+Artifact/index allocations share expression_nodes with later rendering; dequeues
+retain the shared worklist_steps bound. Physical frames and original root witnesses
+authorize associations. A snapshot
 target requires the unique hardware pre-CALL context; suspended caller frames
 never inherit its registers. GC pointers and receiver spills supply no ABI role.
 """
@@ -56,7 +58,7 @@ class _Linker:
         self.incomplete=False
         self.at=dict(kind='initialization')
 
-    def take(self,kind='ir_nodes',amount=1,**at):
+    def take(self,kind='expression_nodes',amount=1,**at):
         if at:self.at=at
         if not self.ctx.budget.consume(kind,amount):
             reason='observation_'+kind+'_limit'
@@ -74,7 +76,7 @@ class _Linker:
         self.report.admitted.append(row)
 
     def emit(self,code,row,reason=None):
-        self.take(kind='ir_nodes',observation=row.get('kind'),address=row.get('raw_pc',row.get('address')))
+        self.take(observation=row.get('kind'),address=row.get('raw_pc',row.get('address')))
         row=dict(row,execution_history=False)
         if reason:row['reason']=reason
         if row.get('reason') or code is None:self.incomplete=True

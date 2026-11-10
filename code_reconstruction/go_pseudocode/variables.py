@@ -48,7 +48,7 @@ def recover_variables(function,df,*,budget):
         for ident,name in list(function.value_variables.items()):
             if values[ident]['kind']!='phi':continue
             for incoming in function.phi_inputs[ident]:
-                budget.take('go_rewrite_steps');row=dict(target=name,source=incoming['value'],phi_value=ident,origin=budget.copy(incoming))
+                budget.take('go_rewrite_steps');row=dict(target=name,source=incoming['value'],phi_value=ident,origin=incoming)
                 if incoming['kind']=='entry_seed':entry.append(row);continue
                 matched=edge_index.get(json.dumps(incoming['edge'],sort_keys=True),[])
                 if not matched:return function.fallback('phi_edge_owner_missing')
@@ -71,7 +71,7 @@ def recover_variables(function,df,*,budget):
             row=dict(source_edge=i,copies=copies[i],steps=parallel_copies(copies[i],prefix='edge'+str(i),budget=budget),edge_block=None)
             if copies[i]:
                 key='edge_'+str(i);row['edge_block']=key
-                blocks.append(dict(start=key,instructions=[],source_edge=i,parallel_copies=budget.copy(copies[i])))
+                blocks.append(dict(start=key,instructions=[],source_edge=i,parallel_copies=copies[i]))
                 edges.extend([dict(le,destination_block=key),dict(source_block=key,destination_block=e['destination_block'],kind='copy_exit',status=e['status'],source_edge=i)])
             else:edges.append(le)
             edge_rows[i]=row

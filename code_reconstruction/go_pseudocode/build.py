@@ -30,9 +30,10 @@ def build_function(ir,df,*,budget):
     if any(v['kind']=='phi' and v['id'] not in df.phi_inputs for v in df.values.values()):return result.fallback('missing_phi_binding')
     if any(child not in df.values for value in df.values.values() for child in value.get('operands',[])):return result.fallback('missing_value_child')
     try:
-        for ident,value in df.values.items():
-            budget.take('go_nodes');result.values[ident]=budget.copy(value)
-        result.phi_inputs=budget.copy(df.phi_inputs);result.pruned_edges=budget.copy(df.pruned_edges)
+        # Canonical SSA facts are read-only inputs to every presentation pass.
+        # Preflight/validation already charge their traversal; do not clone the DAG.
+        result.values=df.values
+        result.phi_inputs=df.phi_inputs;result.pruned_edges=df.pruned_edges
         for block in ir.blocks:
             if block['start'] not in active:
                 result.omitted.append(dict(block=block['start'],reason='not_reached_by_final_dataflow'));continue
@@ -55,8 +56,9 @@ def build_function(ir,df,*,budget):
                 for b in bindings:
                     budget.take('go_nodes');kind=b['kind'];children=[v for v in (b['expression'],b['address']) if v is not None]
                     effects=[] if kind in ('set_register','set_flag','nop') else [kind]
+                    budget.take('binding_fields',len(b)+2)
                     result.nodes.append(GoNode(kind,f'op_{pc:x}_{b["ordinal"]}',b['width'],children=children,
-                        origins=[dict(pc=pc,ordinal=b['ordinal'],evidence=ins.evidence)],effects=effects,data=dict(budget.copy(b),block=block['start'],mnemonic=ins.mnemonic)))
+                        origins=[dict(pc=pc,ordinal=b['ordinal'],evidence=ins.evidence)],effects=effects,data=dict(b,block=block['start'],mnemonic=ins.mnemonic)))
                 if not bindings:
                     budget.take('go_nodes');result.nodes.append(GoNode('nop',f'op_{pc:x}_nop',origins=[dict(pc=pc,ordinal=-1,evidence=ins.evidence)],data=dict(pc=pc,block=block['start'])))
         result.status.processing=ir.status.processing and df.status.processing;result.status.coverage=ir.status.coverage and df.status.coverage

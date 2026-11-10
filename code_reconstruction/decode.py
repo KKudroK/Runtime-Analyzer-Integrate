@@ -307,6 +307,7 @@ def decode_function(ctx, function_id):
         entry_pc=function.entry_address if function else None,
         end_address_upper_bound=function.end_address_upper_bound if function else None,
         code_ranges=list(function.code_ranges) if function else []),function)
+    ctx.decoded[identity] = code
     reason = _authorize(ctx,module,function) if function is not None else 'function identity unavailable or ambiguous'
     if reason:
         code.issues.append(reason)

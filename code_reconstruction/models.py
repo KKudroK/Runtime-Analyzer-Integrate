@@ -183,6 +183,7 @@ class FunctionCode:
     pseudocode: object = field(default=None, repr=False)
     source_map: dict = field(default_factory=dict)
     expression_status: object = field(default=None, repr=False)
+    failures: list = field(default_factory=list)
     _presentation_inputs: tuple = field(default=(), repr=False)
     _unresolved_edges: int = field(default=0, init=False, repr=False)
 
@@ -224,3 +225,23 @@ class CodeContext:
 
 # The original constant/address lattice and byte-memory state are canonical.
 from .data_flow.models import Value as AbstractValue, State
+
+
+@dataclass
+class CodeRecoveryReport:
+    """Retained fourth-layer results; exporting never consults the input session."""
+    go_version: str | None
+    status: str
+    input_status: str
+    functions: list = field(default_factory=list)
+    budget: CodeBudget = field(default_factory=CodeBudget)
+    evidence: dict = field(default_factory=dict)
+    call_analysis: object = None
+    observations: object = None
+    stages: dict = field(default_factory=dict)
+    issues: list = field(default_factory=list)
+    failures: list = field(default_factory=list)
+
+    def to_dict(self):
+        from .output import code_report_dict
+        return code_report_dict(self)

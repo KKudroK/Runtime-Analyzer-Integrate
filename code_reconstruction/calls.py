@@ -1,5 +1,6 @@
 """Bounded interprocedural machine effects over canonical in-memory results."""
 from dataclasses import dataclass, field
+from memory_input.errors import InputChangedError
 from .analysis import AdvancedLimit
 from .abi import normal_abi, resolve_signatures
 from .ir import _owned, _call_targets, lift_function
@@ -67,9 +68,17 @@ def analyze_calls(ctx, functions):
     try:
         # Initial local result is revision zero. Reanalysis never resets counters.
         for code in functions:
-            lift_function(ctx,code);solve_function(ctx,code)
-            previous[code.key]=summarize(code.ir,code.dataflow,code.key in abi,ctx.engine_budget)
-            report.summaries[code.key]=previous[code.key]
+            try:
+                lift_function(ctx,code);solve_function(ctx,code)
+                previous[code.key]=summarize(code.ir,code.dataflow,code.key in abi,ctx.engine_budget)
+                report.summaries[code.key]=previous[code.key]
+            except (InputChangedError, AdvancedLimit):
+                raise
+            except Exception as exc:
+                ctx.prepared.memory.verify_unchanged()
+                failure=dict(stage='local_semantics',reason=f'{type(exc).__name__}: {exc}')
+                code.failures.append(failure)
+                report.issues.append('function_semantics_failed')
         report.summaries=previous
         from .runtime_models import call_models
         models,proofs=call_models(ctx,functions,decision)
@@ -80,19 +89,34 @@ def analyze_calls(ctx, functions):
             report.summaries=dict(previous)
             updated={};all_current=True
             for code in functions:
+                if code.key not in previous:
+                    all_current=False
+                    continue
                 ctx.engine_budget.take('summary_nodes',len(code.calls))
                 bindings={pc:previous.get(target['identity']) for pc,target in _call_targets(code).items()}
                 effects=CallEffects(ctx._session_token,code.key,revision,bindings,models.get(code.key,{}))
                 count=len(code.dataflow_attempts)
-                solve_function(ctx,code,summaries=effects)
-                if len(code.dataflow_attempts)==count or code.dataflow.revision!=revision or not code.dataflow.status.convergence:
-                    all_current=False
-                if not all_current and code.dataflow.revision!=revision:
-                    # Preserve the old report AND its matching summary revision.
+                stage='call_reanalysis'
+                try:
+                    solve_function(ctx,code,summaries=effects)
+                    stage='call_summary'
+                    if len(code.dataflow_attempts)==count or code.dataflow.revision!=revision or not code.dataflow.status.convergence:
+                        all_current=False
+                    if not all_current and code.dataflow.revision!=revision:
+                        # Preserve the old report AND its matching summary revision.
+                        updated[code.key]=previous[code.key]
+                    else:
+                        updated[code.key]=summarize(code.ir,code.dataflow,code.key in abi,ctx.engine_budget)
+                    report.summaries[code.key]=updated[code.key]
+                except (InputChangedError, AdvancedLimit):
+                    raise
+                except Exception as exc:
+                    ctx.prepared.memory.verify_unchanged()
+                    code.failures.append(dict(stage=stage,reason=f'{type(exc).__name__}: {exc}'))
+                    report.issues.append('function_'+stage+'_failed')
                     updated[code.key]=previous[code.key]
-                else:
-                    updated[code.key]=summarize(code.ir,code.dataflow,code.key in abi,ctx.engine_budget)
-                report.summaries[code.key]=updated[code.key]
+                    all_current=False
+
             report.summaries=updated
             if all_current and all(updated[key].digest()==previous[key].digest() for key in identities):
                 report.converged=True;break

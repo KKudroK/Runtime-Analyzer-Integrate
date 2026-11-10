@@ -4,7 +4,7 @@ from code_reconstruction.analysis import AdvancedLimit
 
 
 def display_symbol(original,identity):
-    stem=re.sub(r'[^A-Za-z0-9_]', '_',original).strip('_') or 'function'
+    stem=re.sub(r'[^A-Za-z0-9_]', '_',original or '').strip('_') or 'function'
     if stem[0].isdigit():stem='fn_'+stem
     return f'{stem}__m{(identity[0] or 0):x}_f{identity[1]}'
 
@@ -44,7 +44,7 @@ def bind_roles(function,df,signatures,call_context,*,budget):
     if function.mode=='machine_fallback':return function
     rec=signatures.records.get(function.identity)
     function.signature=dict(status='unavailable' if rec is None else rec.status,complete=False,
-        original_symbol=function.name,display_symbol=display_symbol(function.name,function.identity),arguments=[],results=[])
+        original_symbol=function.name,display_symbol=display_symbol(function.name,function.identity),display_symbol_generated=True,arguments=[],results=[])
     budget.take('roles',len(df.values)+len(df.returns)+len(df.calls)+len(call_context))
     entries={v['detail']['machine_register']:v['id'] for v in df.values.values() if v['kind']=='entry' and v.get('detail')}
     own=eligible(rec,function.entry_pc)

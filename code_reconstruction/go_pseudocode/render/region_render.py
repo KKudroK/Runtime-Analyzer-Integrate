@@ -64,7 +64,7 @@ def render_regions(function,*,budget):
         args=', '.join(r['name']+' '+declared(r['type']) for r in sig['arguments']) if typed else '/* machine inputs; signature unavailable */'
         returns=[declared(r['type']) for r in sig['results']] if typed else []
         suffix=(' '+returns[0] if len(returns)==1 else ' ('+', '.join(returns)+')') if returns else ''
-        emit('// '+single_line(function.name));emit('// signature: '+sig['status']+'; generated names; Go-like pseudocode')
+        emit('// '+single_line(function.name if function.name is not None else sig['display_symbol']));emit('// signature: '+sig['status']+'; generated names; Go-like pseudocode')
         display=sig['display_symbol']
         if readable:emit('// Unresolved machine states and static provenance retained in the analysis result')
         emit('func '+display+'('+args+')'+suffix+' {')

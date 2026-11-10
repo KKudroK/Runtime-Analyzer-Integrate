@@ -4,7 +4,7 @@ from .ir import _owned
 from .go_pseudocode.models import GoFunction
 from .go_pseudocode.support import PresentationBudget
 from .go_pseudocode.build import build_function
-from .go_pseudocode.signatures import bind_roles
+from .go_pseudocode.signatures import bind_roles, display_symbol
 from .go_pseudocode.protocol import prove_returns
 from .go_pseudocode.rewrite import simplify
 from .go_pseudocode.variables import recover_variables
@@ -37,7 +37,7 @@ def render_function(ctx,code):
     budget=PresentationBudget(ctx.budget)
     function=GoFunction(code.key,ctx._session_token,df.revision,ir.function['name'],ir.function['entry_pc'])
     try:
-        budget.text(function.name)
+        budget.text(function.name or '')
         function=build_function(ir,df,budget=budget)
         # Only canonical exact-entry symbols; no source prototypes or snapshot values.
         function.presentation=dict(basis='canonical_static_evidence',compact_machine_state=False)
@@ -47,7 +47,10 @@ def render_function(ctx,code):
             if node.kind!='call':continue
             key=tuple(node.data.get('callee_identity',()))
             callee=ctx.decoded.get(key)
-            if callee is not None:node.data['callee_symbol']=budget.text(callee.function['name'])
+            if callee is not None:
+                name=callee.function['name']
+                node.data['callee_symbol']=budget.text(name if name is not None else display_symbol(None,callee.key))
+                node.data['callee_symbol_generated']=name is None
             for row in node.data.get('results',[]):row['name']=f'result_{node.data["pc"]:x}_{row["index"]}'
         prove_returns(function,budget=budget)
         simplify(function,budget=budget)
