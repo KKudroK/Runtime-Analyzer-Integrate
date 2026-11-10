@@ -271,6 +271,7 @@ class ObjectGraph:
     edges: tuple[ReferenceEdge, ...] = ()
     completion: bool = False
     issues: tuple[str, ...] = ()
+    usage: RuntimeBudget | None = None
 
 
 def _address(value):
