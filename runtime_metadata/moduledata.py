@@ -154,12 +154,19 @@ def parse_module(memory: ProcessMemory, address: int, header: HeaderRecord,
           and _covered(memory, ftab.data.value, required), 'nfunc*8+4 storage missing or invalid')
     text, etext = scalars['text'].value, scalars['etext'].value
     minimum, maximum = scalars['minpc'].value, scalars['maxpc'].value
-    check('pc_bounds', None if minimum is None or maximum is None else 0 < minimum < maximum,
-          'minpc/maxpc must form a nonempty ordered interval')
-    check('text_bounds', None if text is None or etext is None else 0 < text < etext,
-          'text/etext must form a nonempty ordered interval')
-    check('pc_text_bounds', None if None in (text, etext, minimum, maximum) else
-          text <= minimum < maximum <= etext, 'PC bounds must lie within text/etext')
+    for name, lo, hi in (('pc_bounds', minimum, maximum), ('text_bounds', text, etext)):
+        invalid = (any(value is not None and value <= 0 for value in (lo, hi))
+                   or lo is not None and hi is not None and lo >= hi)
+        check(name, False if invalid else None if lo is None or hi is None else True,
+              'bounds must form a positive nonempty ordered interval')
+    # Evaluate all known pairs, including transitive inequalities whose middle
+    # word is missing. Unknown values cannot erase an observed contradiction.
+    pairs = ((text, minimum, False), (text, maximum, True), (text, etext, True),
+             (minimum, maximum, True), (minimum, etext, True), (maximum, etext, False))
+    invalid = any(lo is not None and hi is not None and (lo > hi or strict and lo == hi)
+                  for lo, hi, strict in pairs)
+    check('pc_text_bounds', False if invalid else None if None in (text, etext, minimum, maximum)
+          else True, 'PC bounds must lie within text/etext')
     section_slice = slices['textsectmap']
     section_count = section_slice.length.value
     sections, section_words = [], []
@@ -240,9 +247,10 @@ def parse_module(memory: ProcessMemory, address: int, header: HeaderRecord,
         module = ModuleRecord(address, header, scalars, slices, tuple(sections), checks=checks)
         for name, obs, pc, is_terminal in (('minpc', first, minimum, False), ('maxpc', terminal, maximum, True)):
             passed = None
-            if obs.value is not None and pc is not None and checks['text'] == 'pass':
+            if obs.value is not None and checks['text'] == 'pass':
                 try:
-                    passed = text_address(module, obs.value, terminal=is_terminal) == pc
+                    translated = text_address(module, obs.value, terminal=is_terminal)
+                    passed = None if pc is None else translated == pc
                 except ValueError:
                     passed = False
             check('ftab_'+name, passed, 'translated ftab endpoint is missing or disagrees with '+name)
