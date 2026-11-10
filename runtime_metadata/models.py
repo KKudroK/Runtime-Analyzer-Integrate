@@ -153,6 +153,9 @@ class MetadataReport:
     usage: MetadataBudget | None = None
     evidence: tuple[EvidenceRange, ...] = ()
 
+    headers: tuple[HeaderRecord, ...] = ()
+    module_candidates: tuple[ModuleRecord, ...] = ()
+
     def to_dict(self) -> dict:
         modules = []
         for result in self.modules:
