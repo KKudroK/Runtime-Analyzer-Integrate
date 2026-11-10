@@ -41,7 +41,8 @@ def build_graph(reader, seeds, types, heap, roots, profile):
     containment annotates allocation state, never supplies or promotes a type.
     """
     pending=deque(); admitted={}; views={}; edges=[]; local_complete={}; issues=[]
-    candidate=set()
+    candidate=set(); root_links=set()
+    root_ids={id(record) for record in roots.records}
     def issue(reason):
         if reason not in issues: issues.append(reason)
     def admit(seed, depth):
@@ -56,19 +57,22 @@ def build_graph(reader, seeds, types, heap, roots, profile):
     for seed in seeds:
         if not reader.budget.consume('slots',1):
             issue('initial seed work budget exhausted'); break
-        if not admit(seed,0) and not reader.budget.remaining('views'): break
-    index=_allocation_index(heap) if pending else ([],[],[])
-    seed_ids={identity:ObjectView(identity[0],identity[1],identity[2]).id for identity in admitted}
-    # Actual Task5 linkage is in seed.evidence, not guessed from names/interiors.
-    root_ids={id(record) for record in roots.records}
-    for identity,seed in admitted.items():
+        if not admit(seed,0):
+            if not reader.budget.remaining('views'): break
+            continue
+        identity=(seed.address,seed.type_id,seed.extent)
+        # Distinct seeds can associate distinct roots with the same view.
         for record in seed.evidence:
             if not isinstance(record,dict) or id(record) not in root_ids or record.get('value')!=seed.address: continue
+            link=(identity,id(record))
+            if link in root_links: continue
             if not reader.budget.consume('edges',1): issue('edges budget exhausted'); break
+            root_links.add(link)
             slot=record.get('slot_address')
-            edges.append(ReferenceEdge('root:'+str(slot),seed_ids[identity],slot,seed.address,'root',
+            edges.append(ReferenceEdge('root:'+str(slot),ObjectView(*identity).id,slot,seed.address,'root',
                 'candidate' if seed.status=='candidate' or record.get('status')=='candidate' else 'observed',
                 (record,),('root association, not GC liveness',)))
+    index=_allocation_index(heap) if pending else ([],[],[])
     while pending:
         identity,depth=pending.popleft(); seed=admitted[identity]
         allocation_status,evidence=_allocation(index,seed.address,seed.extent,reader.budget) if extent_ok(seed.address,seed.extent) else ('unknown',())

@@ -217,7 +217,11 @@ def _stack_map(reader, fn, fd_index, index):
     _require(nbit.value >= 0, 'invalid stack map bit count')
     _require(reader.budget.consume('slots', nbit.value), 'stack map slot budget', 'partial')
     result = fn.stackmap(fd_index, index)
-    _require(result['completion'] and result['status'] == 'valid', 'stack map bitmap unavailable/invalid', 'partial')
+    # Partial selected maps retain only positioned, observed set bits. Invalid
+    # headers/index/geometry never authorize locations, even if bytes exist.
+    _require(result['status'] == 'valid' or (result['status'] == 'partial'
+             and result['issues'] == ('stackmap bitmap bytes unavailable',)),
+             'stack map bitmap unavailable/invalid', 'partial')
     return result
 
 
@@ -349,6 +353,8 @@ def recover_roots(reader, modules, goroutines, pc_metadata, profile):
                     begin = varp-8*nbit if fd == 1 else argp
                     _require(contains(bounds, begin, 8*nbit) and (begin >= sp and begin+8*nbit <= varp if fd == 1 else True),
                              'stack pointer map outside frame/stack')
+                    if not bitmap['completion']:
+                        issues.extend(bitmap['issues'])
                     for i in bitmap['pointer_slots']:
                         records.append(_pointer(reader, kind, begin+8*i, ('stack_pointer_map',),
                             evidence=(safe_evidence, bitmap), bitmap_bit=i, **origin))

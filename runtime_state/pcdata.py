@@ -217,10 +217,16 @@ class PCFunction:
             _require(contains(bounds,at,8+n*stride),'stackmap extent outside gofunc envelope')
             _require(nbit<=self.reader.budget.limits.max_slots,'stackmap bit count limit','partial')
             raw=self.reader.read(at+8+bitmap_index*stride,stride); evidence.append(raw)
+            # Keep native byte positions across holes; missing bits are unknown.
+            slots=[]
+            for fragment in raw.fragments:
+                for j,byte in enumerate(fragment.data):
+                    first=(fragment.address+j-raw.address)*8
+                    slots.extend(first+k for k in range(min(8,nbit-first)) if byte&(1<<k))
+            result['pointer_slots']=tuple(slots)
             _require(raw.complete,'stackmap bitmap bytes unavailable','partial')
             data=b''.join(f.data for f in raw.fragments)
-            slots=tuple(i for i in range(nbit) if data[i//8]&(1<<(i%8)))
-            result.update(status='valid',completion=True,bits=data,pointer_slots=slots)
+            result.update(status='valid',completion=True,bits=data)
         except _Failure as exc: result.update(status=exc.status,issues=(str(exc),))
         result['evidence']=tuple(evidence); self._payloads[key]=result
         return result
@@ -252,19 +258,23 @@ class PCFunction:
             n=self._integer(at,8,bounds,evidence=evidence); result['count']=n
             _require(n<=self.reader.budget.limits.max_collection_elements,'stack object count limit','partial')
             _require(contains(bounds,at,8+n*16),'stack object extent outside gofunc envelope')
+            row_issues=[]; invalid=False
             for i in range(min(n,limit)):
                 entry={}
                 for name,(off,width) in self.profile.layouts['stackObjectRecord'].items():
                     item=self.reader.field(at+8+i*16+off,width,signed=name!='gcdataoff'); evidence.append(item); entry[name]=item
                 entries.append(entry)
                 size,ptr=entry['size'].value,entry['ptrBytes'].value
-                _require(None not in (size,ptr,entry['off'].value,entry['gcdataoff'].value),'stack object bytes unavailable','partial')
-                _require(0<=ptr<=size,'invalid stack object pointer prefix')
+                if None in (size,ptr,entry['off'].value,entry['gcdataoff'].value):
+                    row_issues.append('stack object bytes unavailable'); continue
+                if not 0<=ptr<=size:
+                    row_issues.append('invalid stack object pointer prefix'); invalid=True; continue
                 base=self.module.fields.get('rodata',FieldObservation()).value
                 gcdata=base+entry['gcdataoff'].value if base is not None else None
                 entry['gcdata_address']=gcdata if gcdata is not None and gcdata<1<<64 else None
-            _require(n<=limit,'stack object record work limit','partial')
-            result.update(status='valid',completion=True)
+            if n>limit: row_issues.append('stack object record work limit')
+            result.update(status='invalid' if invalid else 'partial' if row_issues else 'valid',
+                          completion=not row_issues,issues=tuple(dict.fromkeys(row_issues)))
         except _Failure as exc: result.update(status=exc.status,issues=(str(exc),))
         result['records']=tuple(entries); result['evidence']=tuple(evidence); self._payloads[key]=result
         if result['completion']: self._payloads[full_key]=result

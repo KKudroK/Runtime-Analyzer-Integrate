@@ -97,26 +97,32 @@ def _payload(reader, slot, span, types, modules, profile):
 def _slots(reader, span, types, modules, profile):
     fields=span['fields']; value=lambda key:fields[key].value
     n=value('nelems'); frontier=value('freeindex'); scan=value('freeIndexForScan')
-    bits,issues=_bitmap(reader,value('allocBits'),n,'allocation')
-    marks,mark_issues=_bitmap(reader,value('gcmarkBits'),n,'GC mark')
+    admitted=min(n,reader.budget.remaining('slots'))
+    reader.budget.consume('slots',admitted)
+    if admitted<n:
+        reader.budget.consume('slots',reader.budget.remaining('slots')+1)
+        span['issues']+=('slots budget exhausted','allocation counter comparison incomplete')
+        span['completion']=False
+        if span['status']=='valid': span['status']='partial'
+    if not admitted: return
+    bits,issues=_bitmap(reader,value('allocBits'),admitted,'allocation')
+    marks,mark_issues=_bitmap(reader,value('gcmarkBits'),admitted,'GC mark')
     span['evidence']+=(bits,marks); span['issues']+=issues+mark_issues
     raw=[]
-    for index in range(n):
+    for index in range(admitted):
         byte=_byte(bits,(value('allocBits') or 0)+index//8)
         bit=None if byte is None else bool(byte&(1<<(index%8)))
         occupied=True if frontier is not None and index<frontier else (True if bit else False if bit is False and frontier is not None else None)
         initialized=True if scan is not None and index<scan else (True if bit else False if bit is False and scan is not None else None)
         raw.append((occupied,initialized,bit))
     known=sum(v[0] is True for v in raw); unknown=sum(v[0] is None for v in raw)
-    count=value('allocCount'); conflict=count is not None and not known<=count<=known+unknown
+    count=value('allocCount'); conflict=admitted==n and count is not None and not known<=count<=known+unknown
     if conflict: span['issues']+=('allocation counter conflicts with observed occupancy',)
     sweep=span['sweep_state']; stable=sweep in ('swept','cached_swept')
     unstable=conflict or sweep in ('sweeping','unknown')
     if not stable: span['issues']+=('allocation initialization lacks stable sweep context',)
-    complete=not (issues or mark_issues or conflict or not stable)
+    complete=admitted==n and not (issues or mark_issues or conflict or not stable)
     for index,(occupied,initialized,bit) in enumerate(raw):
-        if not reader.budget.consume('slots',1):
-            span['issues']+=('slots budget exhausted',); complete=False; break
         start=span['start']+index*value('elemsize'); size=value('elemsize')
         occupancy='unknown' if unstable or occupied is None else ('occupied' if occupied else 'free')
         initialization=('initialized' if initialized else 'unproven') if stable and not conflict and occupancy=='occupied' and initialized is not None else 'unknown'
