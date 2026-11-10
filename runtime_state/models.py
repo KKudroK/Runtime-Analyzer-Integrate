@@ -317,6 +317,17 @@ def _summary(value, *, addresses=False):
     return value
 
 
+def _span_summary(span):
+    result = _summary(span, addresses=True)
+    # These are native mspan pointers, not similarly named Go object members.
+    native = span.get('fields', {})
+    for name in ('startAddr', 'allocBits', 'gcmarkBits', 'limit', 'largeType'):
+        if name in native:
+            value = native[name]
+            result['fields'][name] = _address(value.value if isinstance(value, FieldObservation) else value)
+    return result
+
+
 def _frame_summary(frame):
     result = _summary(frame, addresses=True)
     if isinstance(frame, Mapping):
@@ -363,7 +374,7 @@ class RuntimeStateReport:
                          'registers': {name: _address(value) for name, value in thread.registers.items()}}
                         for thread in self.threads],
             'goroutines': goroutines,
-            'heap': {'spans': _summary(self.heap.spans, addresses=True),
+            'heap': {'spans': [_span_summary(span) for span in self.heap.spans],
                      'allocations': _summary(self.heap.allocations, addresses=True),
                      'status': self.heap.status, 'completion': self.heap.completion,
                      'issues': list(self.heap.issues)},
