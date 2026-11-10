@@ -10,6 +10,9 @@ def connect(function,ir,df,*,budget):
         byblock[node.data.get('block')].append(node);by_pc[node.data.get('pc')].append(node)
         for value in node.data.get('outputs',{}).values():producer[value].add(node.id)
     instructions={i.pc:i for i in ir.instructions}
+    budget.take('source_map_instruction_prepass',sum(len(b['instructions']) for b in ir.blocks))
+    unavailable_pcs=({pc for b in ir.blocks for pc in b['instructions']}|{e['instruction'] for e in ir.edges})-instructions.keys()
+    unavailable_lines=defaultdict(set)
     budget.take('source_map_effect_prepass',sum(max(1,len(i.effects)) for i in ir.instructions))
     control_edges=defaultdict(list)
     for i,e in enumerate(ir.edges):
@@ -22,8 +25,8 @@ def connect(function,ir,df,*,budget):
         if row.get('node') in nodes:selected.add(row['node'])
         for origin in row.get('origins',[]):
             budget.take('source_map_origin');pc=origin.get('pc')
+            if pc is not None:pcs.add(pc)
             if pc in instructions:
-                pcs.add(pc)
                 if 'ordinal' in origin:
                     ordinal=origin['ordinal'];key=f'op_{pc:x}_{ordinal}' if ordinal>=0 else f'op_{pc:x}_nop'
                     effects.add(key);selected.add(key)
@@ -70,16 +73,23 @@ def connect(function,ir,df,*,budget):
             if ident in values or ident not in df.values:continue
             budget.take('source_map_value');values.add(ident);value=df.values[ident]
             effects.update(producer[ident]);pc=value.get('pc')
-            if pc in instructions:pcs.add(pc)
+            if pc is not None:pcs.add(pc)
             if ident in function.value_variables or value['kind'] in ('load','phi','entry_memory','memory_write','memory_byte','unknown_memory'):continue
             if value['width']>0 or value['kind']=='unknown_effect':pending.extend(value.get('operands',[]))
+        missing=pcs-instructions.keys()
+        unavailable_pcs.update(missing)
+        for pc in missing:unavailable_lines[pc].add(row['line'])
+        pcs.difference_update(missing)
         effects &= effect_ids
         for key in effects:effect_lines[key].add(row['line'])
         for index in edges:edge_lines[index].add(row['line'])
         row.update(pcs=sorted(pcs),ir_effects=sorted(effects),ssa_values=sorted(values),source_edges=sorted(edges),
             evidence=sorted({instructions[pc].evidence for pc in pcs}),identity=list(ir.identity),dataflow_revision=df.revision,
+            unavailable_ir=[dict(pc=pc,reason='instruction_ir_unavailable') for pc in sorted(missing)],
             relation='static_provenance_not_execution_trace')
-    result=dict(identity=list(ir.identity),dataflow_revision=df.revision,effects=[],edges=[],
+    budget.take('unavailable_ir_records',len(unavailable_pcs))
+    result=dict(unavailable_ir=[dict(pc=pc,reason='instruction_ir_unavailable',lines=sorted(unavailable_lines[pc])) for pc in sorted(unavailable_pcs)],
+        identity=list(ir.identity),dataflow_revision=df.revision,effects=[],edges=[],
         relation='static_provenance_not_execution_trace',original_source=False,execution_history=False)
     complete=df.status.convergence is True and df.status.processing
     inactive={pc for b in ir.blocks if b['start'] not in df.block_inputs for pc in b['instructions']} if complete else set()
@@ -104,13 +114,16 @@ def connect(function,ir,df,*,budget):
         elif complete and (edge['source_block'] not in df.block_inputs or edge in df.pruned_edges):representation='pruned'
         else:representation='unmapped'
         # Never borrow dependency PC lines: call and taken/fallthrough are distinct.
-        result['edges'].append(dict(source_edge=index,edge=budget.copy(edge),lines=sorted(lines),representation=representation))
+        result['edges'].append(dict(source_edge=index,edge=budget.copy(edge),lines=sorted(lines),representation=representation,
+            instruction_ir_reason='instruction_ir_unavailable' if edge['instruction'] not in instructions else None))
         for line in lines:
             mapped=function.line_map[line-1]['source_edges']
             if index not in mapped:mapped.append(index);mapped.sort()
     status=StageStatus(processing=True,coverage=not any(r['representation']=='unmapped' for r in result['effects']+result['edges']),convergence=df.status.convergence)
     if not status.coverage:status.issues.append('unmapped_source_operations')
-    result['status']=status.to_dict();result['unprocessed_effects']=0;result['unprocessed_edges']=0
+    if unavailable_pcs:status.coverage=False;status.issues.append('instruction_ir_unavailable')
+    result['status']=status.to_dict();result['unprocessed_effects']=None if unavailable_pcs else 0;result['unprocessed_edges']=0
+    result['unprocessed_instructions']=len(unavailable_pcs)
     function.source_map=result
     if not status.complete:
         function.status.coverage=False;function.status.issues.extend(status.issues)

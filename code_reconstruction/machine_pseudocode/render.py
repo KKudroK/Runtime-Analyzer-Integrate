@@ -61,7 +61,7 @@ def render_machine(function,ir,df,calls,*,budget):
     def emit_block(start,indent=''):
         for pc in blockmap[start]['instructions']:
             ops=operations[pc]
-            if not ops:emit(f'unknown_instruction(0x{pc:x});',indent=indent);continue
+            if not ops:emit(f'unknown_instruction(0x{pc:x});',[dict(pc=pc)],indent);continue
             emit(f'// PC 0x{pc:x}',[dict(pc=pc)],indent)
             # All pre-state reads precede ordered instruction commits.
             for op in ops:
