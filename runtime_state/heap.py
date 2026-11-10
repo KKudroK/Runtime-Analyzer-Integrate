@@ -120,10 +120,21 @@ def _slots(reader, span, types, modules, profile):
         start=span['start']+index*value('elemsize'); size=value('elemsize')
         occupancy='unknown' if unstable or occupied is None else ('occupied' if occupied else 'free')
         initialization=('initialized' if initialized else 'unproven') if stable and not conflict and occupancy=='occupied' and initialized is not None else 'unknown'
+        initialization_basis='freeIndexForScan' if scan is not None and index<scan else 'allocBits' if bit else 'unproven'
+        if value('spanclass')>>1==0:
+            # mallocgcLarge advances scan/frontiers before preemptible zeroing.
+            # Only scanned largeType publication witnesses initialized payload;
+            # large noscan allocations have no equivalent captured witness.
+            noscan=bool(value('spanclass')&1)
+            initialization_basis='no_publication_witness' if noscan else 'largeType'
+            initialization='unknown'
+            if stable and not conflict and occupancy=='occupied':
+                publication=None if noscan else value('largeType')
+                initialization='initialized' if publication else 'unproven' if noscan or publication==0 else 'unknown'
         mark=_byte(marks,(value('gcmarkBits') or 0)+index//8)
         slot=dict(span_address=span['address'],index=index,address=start,end=start+size,slot_extent=size,
                   occupancy=occupancy,raw_occupied=occupied,occupancy_basis='freeindex' if frontier is not None and index<frontier else 'allocBits' if bit is not None else 'unknown',
-                  initialization=initialization,raw_initialized=initialized,initialization_basis='freeIndexForScan' if scan is not None and index<scan else 'allocBits' if bit else 'unproven',
+                  initialization=initialization,raw_initialized=initialized,initialization_basis=initialization_basis,
                   alloc_bit=bit,gc_mark=None if mark is None else bool(mark&(1<<(index%8))),gc_liveness='unknown',
                   sweep_state=sweep,candidate_headers=span['candidate_headers'],membership_status=span['membership_status'],
                   status='candidate',issues=(),evidence=tuple(x for x in (bits,marks) if x is not None))
