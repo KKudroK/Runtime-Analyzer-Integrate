@@ -17,29 +17,34 @@ def _merge(ranges):
 
 
 def selected_scan_ranges(prepared: PreparedInput) -> tuple[ScanRange, ...]:
-    """Selected image loads intersect selected process mappings, in VA order.
+    """Full selected-image file-backed scope, including excluded/missing bytes.
 
-    Keep uncaptured extents here so the scanner can report missing coverage.
-    This is file-backed image scope, not ownership of anonymous runtime data.
+    Eligibility constrains reads in scan_bytes, never the scope whose coverage
+    must be reported. This does not establish ownership of anonymous data.
     """
     image = next((image for image in prepared.images.images
                   if image.image_id == prepared.routing.image_id), None)
     if image is None or prepared.routing.status != 'selected':
         return ()
-    ranges = []
-    mappings = iter(prepared.memory.mappings)
+    return _merge(ScanRange(load.start, load.end, image.image_id, 'metadata')
+                  for load in image.load_ranges)
+
+
+def _eligible_captures(memory):
+    """Intersect captured bytes with selected mappings without losing scope."""
+    mappings = iter(memory.mappings)
     mapping = next(mappings, None)
-    for load in sorted(image.load_ranges, key=lambda r: r.start):
-        while mapping is not None and mapping.end <= load.start:
+    for captured in memory.captured_ranges:
+        while mapping is not None and mapping.end <= captured.start:
             mapping = next(mappings, None)
-        while mapping is not None and mapping.start < load.end:
-            start, end = max(mapping.start, load.start), min(mapping.end, load.end)
+        while mapping is not None and mapping.start < captured.end:
+            start, end = max(mapping.start, captured.start), min(mapping.end, captured.end)
             if mapping.selected and start < end:
-                ranges.append(ScanRange(start, end, image.image_id, 'metadata'))
-            if mapping.end > load.end:
+                yield replace(captured, start=start, end=end,
+                              file_offset=captured.file_offset + start - captured.start)
+            if mapping.end > captured.end:
                 break
             mapping = next(mappings, None)
-    return _merge(ranges)
 
 
 def scan_bytes(memory, ranges: tuple[ScanRange, ...], needle: bytes, *,
@@ -55,7 +60,7 @@ def scan_bytes(memory, ranges: tuple[ScanRange, ...], needle: bytes, *,
     memory.verify_unchanged()
     desired = _merge(ranges)
     pieces, unscanned = [], []
-    captures = iter(memory.captured_ranges)
+    captures = iter(_eligible_captures(memory))
     captured = next(captures, None)
     for region in desired:
         cursor = region.start
@@ -76,8 +81,10 @@ def scan_bytes(memory, ranges: tuple[ScanRange, ...], needle: bytes, *,
                 if cursor == captured.end:
                     captured = next(captures, None)
     matches, issues = [], []
+    if not desired:
+        issues.append('scan scope unavailable')
     if unscanned:
-        issues.append('selected scan ranges contain uncaptured bytes')
+        issues.append('selected scan ranges contain uncaptured or excluded bytes')
     tail, tail_end = b'', None
     stopped = False
     for index, region in enumerate(pieces):
@@ -131,6 +138,6 @@ def scan_bytes(memory, ranges: tuple[ScanRange, ...], needle: bytes, *,
             unscanned.extend(pieces[index + 1:])
             break
     memory.verify_unchanged()
-    result = ScanResult(tuple(matches), not unscanned, _merge(unscanned), tuple(dict.fromkeys(issues)))
+    result = ScanResult(tuple(matches), bool(desired) and not unscanned, _merge(unscanned), tuple(dict.fromkeys(issues)))
     budget.scan_results.append(result)
     return result

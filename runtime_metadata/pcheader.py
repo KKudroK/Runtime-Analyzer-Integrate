@@ -77,9 +77,11 @@ def parse_header(memory: ProcessMemory, address: int, profile: MetadataProfile, 
             and values['filetabOffset'] is not None
             and nfiles > max(0, values['pctabOffset'] - values['filetabOffset'])):
         issues.append('nfiles exceeds filetab span')
-    if nfunc is not None and nfunc > 0 and values['pclnOffset'] is not None:
-        ftab_end = address + values['pclnOffset'] + nfunc * profile.ftab_entry_size + profile.ftab_sentinel_size
-        if ftab_end > ADDRESS_LIMIT:
+    if nfunc is not None and nfunc > 0:
+        ftab_size = nfunc * profile.ftab_entry_size + profile.ftab_sentinel_size
+        offset = values['pclnOffset']
+        if (ftab_size >= ADDRESS_LIMIT
+                or (offset is not None and address + offset + ftab_size > ADDRESS_LIMIT)):
             issues.append('ftab range overflow')
     invalid = bool(issues)
     for name, obs in fields.items():
