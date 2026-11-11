@@ -29,7 +29,8 @@ def _incomplete(record):
             get('membership_status') not in (None, 'confirmed'))
 
 
-def recover_runtime_state(prepared: PreparedInput, *, limits: RuntimeLimits | None = None) -> RuntimeStateReport:
+def recover_runtime_state(prepared: PreparedInput, *, limits: RuntimeLimits | None = None,
+                          metadata_ready=None) -> RuntimeStateReport:
     """Use separate metadata limits, then one cumulative runtime budget.
 
     Ordinary partial observations remain available. Unexpected worker exceptions
@@ -54,6 +55,8 @@ def recover_runtime_state(prepared: PreparedInput, *, limits: RuntimeLimits | No
 
     metadata = run('recover_metadata', recover_metadata,
                    MetadataReport(prepared.routing.version, 'failed'), prepared)
+    if metadata_ready is not None:
+        metadata_ready(metadata)
     decision = run('select_runtime_profile', select_runtime_profile, None, prepared)
     version = decision.go_version if decision is not None else prepared.routing.version
     if decision is None or decision.status != 'selected' or decision.profile is None:
