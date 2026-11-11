@@ -1,7 +1,10 @@
 """Bounded, read-only parser for PodDump's Linux x86-64 ELF core files."""
+import errno
+import operator
 import os
 import struct
 from pathlib import Path
+from threading import Lock
 from types import MappingProxyType
 
 from .errors import InputFormatError
@@ -25,7 +28,10 @@ class CoreFile:
     def __init__(self, path, limits=None):
         self.limits = limits or InputLimits()
         self.path = Path(path)
-        self.fd = os.open(self.path, os.O_RDONLY)
+        self._lock = Lock()
+        self._pread = getattr(os, 'pread', None)
+        self._file = self.path.open('rb', buffering=0)
+        self.fd = self._file.fileno()
         try:
             self.initial_stat = os.fstat(self.fd)
             self.file_size = self.initial_stat.st_size
@@ -35,14 +41,24 @@ class CoreFile:
             raise
 
     def close(self):
-        if self.fd is not None:
-            os.close(self.fd)
-            self.fd = None
+        with self._lock:
+            if self.fd is not None:
+                self._file.close()
+                self.fd = None
 
     def pread(self, offset, size):
-        if self.fd is None:
-            raise ValueError('core is closed')
-        return os.pread(self.fd, size, offset)
+        with self._lock:
+            if self.fd is None:
+                raise ValueError('core is closed')
+            if self._pread is not None:
+                return self._pread(self.fd, size, offset)
+            size = operator.index(size)
+            if size < 0:
+                raise OSError(errno.EINVAL, os.strerror(errno.EINVAL))
+            # The private stream's cursor is used only here. Keep seek/read and
+            # close serialized; unbuffered reads preserve short-read evidence.
+            self._file.seek(offset)
+            return self._file.read(size)
 
     def _metadata(self, offset, size):
         require(0 <= size <= self.limits.max_elf_metadata_bytes and 0 <= offset <= self.file_size
