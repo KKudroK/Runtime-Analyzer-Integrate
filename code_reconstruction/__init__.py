@@ -29,7 +29,8 @@ def recover_code(prepared, runtime_report, *, limits=None) -> CodeRecoveryReport
     """Compose existing results once; retain failures without rerunning prior layers."""
     ctx = CodeContext(prepared, runtime_report, CodeBudget(limits or CodeLimits()))
     report = CodeRecoveryReport(prepared.routing.version, 'partial', runtime_report.status,
-                                budget=ctx.budget, evidence=ctx.evidence.records)
+                                budget=ctx.budget, evidence=ctx.evidence.records,
+                                source_runtime=runtime_report)
     observed = {tuple(frame['function']) for g in runtime_report.goroutines.records
                 for frame in g.frames if frame.get('function') is not None}
 

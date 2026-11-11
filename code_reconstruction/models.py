@@ -241,6 +241,7 @@ class CodeRecoveryReport:
     stages: dict = field(default_factory=dict)
     issues: list = field(default_factory=list)
     failures: list = field(default_factory=list)
+    source_runtime: object = field(default=None, repr=False, compare=False)
 
     def to_dict(self):
         from .output import code_report_dict
