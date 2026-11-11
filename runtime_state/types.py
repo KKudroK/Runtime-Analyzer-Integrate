@@ -68,6 +68,31 @@ class _Decoder:
         pkg=self.observe(cursor,4,bounds,True) if flags&4 else None
         return {'name':name,'tag':tag,'flags':flags,'package_offset':pkg,'address':address}
 
+    def package(self, fields, kind, tflag, bounds):
+        """Package names authorized by descriptors, never the display name.
+
+        Struct PkgPath describes unexported fields; a named type must also
+        have its defining UncommonType path before confirming its identity.
+        """
+        paths={}; issues=[]
+        sources=[]
+        if kind in (20,25): sources.append(('native',fields.get('PkgPath'),False))
+        named=tflag is not None and bool(tflag&4)
+        if named: sources.append(('uncommon',fields.get('uncommon',{}).get('PkgPath'),True))
+        for label,observation,relative in sources:
+            try:
+                value=observation.value if observation is not None else None
+                _need(value is not None,label+' package pointer/offset unavailable',False)
+                if value==0: continue  # nil abi.Name / zero nameOff means no name.
+                path=self.name(bounds[0]+value if relative else value,bounds)['name']
+                if path: paths[label]=path
+            except _Unavailable as exc: issues.append(label+': '+str(exc))
+        if len(set(paths.values()))>1: issues.append('conflicting package paths')
+        elif paths and (not named or 'uncommon' in paths):
+            fields['package_path']=next(iter(paths.values()))
+        if 'package_path' not in fields: issues.append('package path unavailable')
+        if issues: fields['package_issues']=tuple(dict.fromkeys(issues))
+
     def record(self, module, address, descriptor_bounds=None):
         self.evidence=[]; fields={}; refs={}; issues=[]; invalid=False
         bounds=module.ranges.get('types',(None,None))
@@ -95,7 +120,7 @@ class _Decoder:
             _need(not invalid,'invalid descriptor geometry')
             _need(contains(descriptor_bounds,address,base),'kind header outside type data')
             if tflag & 1:
-                uncommon=16; u={key:self.observe(address+base+off,width,descriptor_bounds)
+                uncommon=16; u={key:self.observe(address+base+off,width,descriptor_bounds,key=='PkgPath')
                               for key,(off,width) in layout['UncommonType'].items()}
                 fields['uncommon']=u
                 _need(all(u[k].value is not None for k in ('Mcount','Xcount','Moff')),'uncommon bytes unavailable',False)
@@ -159,9 +184,10 @@ class _Decoder:
             if tflag is not None and tflag&2:
                 _need(name.startswith('*'),'ExtraStar missing star'); name=name[1:]
         except _Unavailable as exc: issues.append(str(exc)); invalid |= exc.invalid
+        self.package(fields,kind,tflag,bounds)
         def missing(item):
             if isinstance(item,FieldObservation): return item.value is None
-            if isinstance(item,dict): return any(missing(v) for v in item.values())
+            if isinstance(item,dict): return any(missing(v) for k,v in item.items() if k!='PkgPath')
             if isinstance(item,(tuple,list)): return any(missing(v) for v in item)
             return False
         if missing(fields): issues.append('type fields unavailable')
