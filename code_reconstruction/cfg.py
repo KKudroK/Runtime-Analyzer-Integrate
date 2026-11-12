@@ -133,14 +133,15 @@ def reconcile_calls(ctx):
 
 
 def _charge(ctx, flow, kind, pc, **details):
-    if ctx.budget.consume(kind, 1):
+    budget = ctx.budget.for_function(flow.key)
+    if budget.consume(kind, 1):
         return True
     reason = f'{kind} budget exhausted'
     if reason not in flow.issues:
         flow.issues.append(reason)
     if not any(e['kind'] == kind for e in flow.budget_events):
         flow.budget_events.append(dict(stage='cfg', kind=kind, reason=reason, pc=pc,
-            used=getattr(ctx.budget, kind), limit=getattr(ctx.budget.limits, 'max_'+kind)))
+            used=budget.used(kind), limit=getattr(ctx.budget.limits, 'max_'+kind)))
     flow.unexplored_targets.append(dict(pc=pc, reason=reason, **details))
     flow.processing_complete = False
     return False

@@ -32,7 +32,7 @@ class EngineBudget:
             reason = kind + '_limit'
             if reason not in self.stops:
                 self.stops.append(reason)
-            raise AdvancedLimit(reason)
+            raise AdvancedLimit('total_work_limit' if self.shared.global_exhausted else reason)
 
 
 class EvidenceStore:

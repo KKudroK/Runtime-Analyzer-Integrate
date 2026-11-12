@@ -255,7 +255,7 @@ def _decode_reachable(ctx, code):
         if not raw:
             problem(pc,'missing_entry_bytes' if pc == entry else 'missing_code_bytes')
             continue
-        if not ctx.budget.consume('instructions',1):
+        if not ctx.budget.for_function(code.key).consume('instructions',1):
             for pending in (pc,*queue):
                 problem(pending,'instructions budget exhausted')
             break

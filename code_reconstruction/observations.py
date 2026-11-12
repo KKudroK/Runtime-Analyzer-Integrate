@@ -1,7 +1,7 @@
 """Read-free snapshot relations, separate from canonical machine semantics.
 
-Artifact/index allocations share expression_nodes with later rendering; dequeues
-retain the shared worklist_steps bound. Physical frames and original root witnesses
+Artifact/index allocations use a shared index budget independent of each function's
+presentation budget. Dequeues retain a shared worklist_steps bound. Physical frames and original root witnesses
 authorize associations. A snapshot
 target requires the unique hardware pre-CALL context; suspended caller frames
 never inherit its registers. GC pointers and receiver spills supply no ABI role.
