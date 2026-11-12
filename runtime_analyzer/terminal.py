@@ -111,55 +111,22 @@ class TerminalProgress:
 
 
 def render_summary(report, elapsed, stream):
-    """Print the complete small projection once, including every restored identity."""
+    """Print function counts, network observations and saved report paths once."""
     def line(text=''):
         stream.write(text + '\n')
 
-    display = report.display or dict(counts={}, functions=[], files=[], sockets=[])
+    display = report.display or dict(counts={}, sockets=[])
     counts = display['counts']
-    label = {'complete': 'SUCCESS', 'partial': 'PARTIAL', 'failed': 'FAILED'}.get(report.status, 'PARTIAL')
-    color = '32' if report.status == 'complete' else '31' if report.status == 'failed' else '33'
-    line(RULE)
-    line(_paint(stream, f'[{label}] 분석 종료 · {elapsed:.2f}s · {safe(report.go_version)}', color))
-    line(_paint(stream, '분석 요약', '36'))
-    line(f"  식별 함수: {report.counts.get('identified_functions', 0):,}")
-    line(f"  복원된 함수: {counts.get('restored_functions', 0):,} (명령어 1개 이상 복원)")
-    line(f"  의사코드 생성: {counts.get('pseudocode_functions', 0):,}")
-    line(f"  발견된 파일: {counts.get('files', 0):,} (객체별 관측)")
-    line(f"  네트워크 연결 관측: {counts.get('sockets', 0):,} (소켓 객체)")
-    line(f"  고루틴: {report.counts.get('goroutines', 0):,}  |  객체: {report.counts.get('objects', 0):,}")
+    line(f"발견한 함수: {report.counts.get('identified_functions', 0):,}")
+    line(f"복원한 함수: {counts.get('restored_functions', 0):,}")
     line()
-    line('복원된 함수 목록')
-    for row in display['functions']:
-        line(f"  {safe(row['entry'])}  {safe(row['name'])}")
-        line(f"    {safe(row['id'])}  |  {safe(row['status'])}  |  {safe(row['expression'])}")
-    if not display['functions']:
-        line('  발견되지 않음')
-    line()
-    line('발견된 파일 목록')
-    for row in display['files']:
-        line(f"  FD={safe(row['fd'])}  {safe(row['name'])}")
-        line(f"    {safe(row['id'])}  |  {safe(row['status'])}  |  객체={safe(row['source_object'])}")
-    if not display['files']:
-        line('  발견되지 않음')
-    line()
-    line('네트워크 연결 관측')
+    line(f"네트워크 연결 관측: {counts.get('sockets', 0):,}")
     for row in display['sockets']:
-        connected = str(row['connected']).lower() if isinstance(row['connected'], bool) else '미복원'
         line(f"  {safe(row['net'])}  FD={safe(row['fd'])}  {safe(row['local'])} -> {safe(row['remote'])}")
-        line(f"    {safe(row['id'])}  |  isConnected={connected}  |  {safe(row['status'])}")
-        line(f"    주소 상태: {safe(row['local_status'])} -> {safe(row['remote_status'])}")
-        line(f"    객체={safe(row['source_object'])}")
     if not display['sockets']:
         line('  발견되지 않음')
-    line('  메모리에서 복원한 관측값이며, 실제 통신 이력을 뜻하지 않습니다.')
     line()
-    line('계층별 결과')
-    for name, layer in report.layers.items():
-        title = STAGES[name][1] if name in STAGES else safe(name)
-        line(f"  {title}: {safe(layer['status'])}")
-        line(f"    {safe(layer['output'])}")
-    if report.counts.get('issues'):
-        line(f"  부분 복원·검증 사유 {report.counts['issues']:,}건: 각 JSON의 issues 참조")
-    line('  복원 코드는 원본 소스나 실행 이력의 재현을 보장하지 않습니다.')
+    line('결과 파일 경로')
+    for layer in report.layers.values():
+        line(f"  {safe(layer['output'])}")
     stream.flush()
