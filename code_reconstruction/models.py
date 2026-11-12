@@ -67,6 +67,10 @@ class CodeBudget:
     def global_exhausted(self):
         return 'total_work budget exhausted' in self.issues
 
+    @property
+    def last_failure(self):
+        return dict(self._shared['last_failure'])
+
     def for_function(self, key):
         return FunctionBudget(self, tuple(key))
 
@@ -91,6 +95,10 @@ class CodeBudget:
         if amount > remaining:
             global_stop = kind not in _GLOBAL_KINDS and amount > self.limits.max_total_work - self.total_work
             reason = 'total_work budget exhausted' if global_stop else f'{kind} budget exhausted'
+            scope = 'global' if global_stop or kind in _GLOBAL_KINDS else 'shared' if usage is self._shared else 'function'
+            usage['last_failure'] = dict(reason=reason, scope=scope,
+                used=self.total_work if global_stop else getattr(self, kind) if kind in _GLOBAL_KINDS else usage.get(kind, 0),
+                limit=self.limits.max_total_work if global_stop else getattr(self.limits, 'max_'+kind))
             local_issues = usage.setdefault('issues', [])
             if reason not in local_issues:
                 local_issues.append(reason)
@@ -140,6 +148,10 @@ class FunctionBudget:
 
     def used(self, kind):
         return self.usage.get(kind, 0)
+
+    @property
+    def last_failure(self):
+        return dict(self.usage['last_failure'])
 
 
 @dataclass
